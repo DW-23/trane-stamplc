@@ -1441,6 +1441,101 @@ inline float data_age_min(uint32_t now_ms, bool have_msg, uint32_t last_msg_ms) 
   return (uint32_t) (now_ms - last_msg_ms) / 60000.0f;
 }
 
+
+// ---- v8.19: last-known Indoor Blower Speed / Compressor Demand / Compressor Frequency -------------------------------
+// After a board reboot these three sensors stayed unknown until the SC360 next sent IndoorStatus / OdStatus, which only
+// happens when the system starts, changes or stops. The last decoded values are kept in flash and published once CAN
+// traffic is confirmed after boot, until a live value arrives. Live values always win. The NAN published on bus loss is
+// never saved. Never used for control logic beyond what the sensor state already feeds.
+enum { EQ_BLOWER = 0, EQ_COMP_DEMAND = 1, EQ_COMP_FREQ = 2, EQ_COUNT = 3 };
+struct SavedEquip {
+  uint32_t magic{0};
+  int16_t v[EQ_COUNT]{-1, -1, -1};   // blower %, compressor demand %, compressor Hz; -1 = unknown, 0 is a real value
+};
+static const uint32_t SAVED_EQUIP_MAGIC = 0x54523B01u;
+inline bool equip_value_ok(int i, int v) {
+  if (v < 0) return false;
+  if (i == EQ_COMP_FREQ) return v < 200;
+  return v <= 100;
+}
+inline bool saved_equip_valid(const SavedEquip &s) {
+  if (s.magic != SAVED_EQUIP_MAGIC) return false;
+  for (int i = 0; i < EQ_COUNT; i++)
+    if (s.v[i] != -1 && !equip_value_ok(i, s.v[i])) return false;
+  return true;
+}
+inline bool equip_has_data(const SavedEquip &s) {
+  for (int i = 0; i < EQ_COUNT; i++) if (s.v[i] >= 0) return true;
+  return false;
+}
+inline bool equip_differs(const SavedEquip &a, const SavedEquip &b) {
+  for (int i = 0; i < EQ_COUNT; i++) if (a.v[i] != b.v[i]) return true;
+  return false;
+}
+struct EquipState {
+  SavedEquip stored;             // what is in flash (valid only if stored_valid)
+  bool stored_valid{false};
+  int16_t live[EQ_COUNT]{-1, -1, -1};   // last value decoded from the bus THIS boot (-1 = none yet)
+  bool restore_done{false};      // restored values were published (once per boot) or a live value made it unnecessary
+};
+inline EquipState g_equip;
+inline void equip_note_live(int i, float v) {
+  if (i < 0 || i >= EQ_COUNT || std::isnan(v)) return;
+  const long r = lroundf(v);
+  if (r < 0 || r > 32767 || !equip_value_ok(i, (int) r)) return;
+  g_equip.live[i] = (int16_t) r;
+}
+// Snapshot to save: live values of this boot, fields without a live value keep the stored one.
+inline SavedEquip build_equip(const EquipState &e) {
+  SavedEquip s;
+  if (e.stored_valid) s = e.stored;
+  s.magic = SAVED_EQUIP_MAGIC;
+  for (int i = 0; i < EQ_COUNT; i++)
+    if (e.live[i] >= 0) s.v[i] = e.live[i];
+  return s;
+}
+// Value to publish from flash for field i, or -1 if none.
+inline int equip_restored_value(const EquipState &e, int i) {
+  if (!e.stored_valid || i < 0 || i >= EQ_COUNT) return -1;
+  return e.stored.v[i];
+}
+// Flash-wear gate (same idea as SaveGate):
+//  - nothing is written while the snapshot equals what is stored, and never an all-unknown record;
+//  - a change must be stable for settle_ms (coalesces bursts of updates);
+//  - a normal change is written at most every min_interval_ms;
+//  - a change TO 0 (end of a run) is written promptly: after settle_zero_ms and at least zero_min_interval_ms after the
+//    previous write. The first write after boot is not delayed by either minimum.
+struct EquipGate {
+  bool dirty{false};
+  SavedEquip pending;
+  uint32_t last_change_ms{0};
+  uint32_t last_save_ms{0};
+  bool ever_saved{false};
+  bool tick(const SavedEquip &snap, const SavedEquip &stored, bool stored_valid, uint32_t now, uint32_t settle_ms,
+            uint32_t min_interval_ms, uint32_t settle_zero_ms, uint32_t zero_min_interval_ms) {
+    if (!equip_has_data(snap)) { dirty = false; return false; }
+    if (stored_valid && !equip_differs(snap, stored)) { dirty = false; return false; }
+    if (!dirty || equip_differs(snap, pending)) {
+      dirty = true;
+      pending = snap;
+      last_change_ms = now;
+    }
+    bool to_zero = false;
+    for (int i = 0; i < EQ_COUNT; i++) {
+      const int before = stored_valid ? stored.v[i] : -1;
+      if (snap.v[i] == 0 && before != 0) to_zero = true;
+    }
+    if ((now - last_change_ms) < (to_zero ? settle_zero_ms : settle_ms)) return false;
+    if (ever_saved && (now - last_save_ms) < (to_zero ? zero_min_interval_ms : min_interval_ms)) return false;
+    return true;
+  }
+  void saved(uint32_t now) {
+    ever_saved = true;
+    last_save_ms = now;
+    dirty = false;
+  }
+};
+inline EquipGate g_equip_gate;
+
 }  // namespace trane_zone
 }  // namespace esphome
-

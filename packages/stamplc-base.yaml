@@ -4,7 +4,7 @@
 substitutions:
   # v8.17c: shown by the diagnostic text sensor "StampPLC Config Version"; must match esphome.project.version.
   # (v8.17d: "Trane Firmware Version" is no longer a substitution; it mirrors the live VersionDetails Config Version.)
-  stamplc_config_version: "8.18"
+  stamplc_config_version: "8.19"
   # UX360 SystemMode / SystemOpStatus.B codes (seen in the original code: A/B/C).
   mode_code_heat: "A"
   mode_code_cool: "B"
@@ -147,6 +147,15 @@ substitutions:
   # the sensor turns on after this many minutes of uptime (first messages normally arrive 12-48 s after boot).
   stale_after_min: "720"
   stale_boot_grace_min: "5"
+  # v8.19: keep the last decoded "Indoor Blower Speed", "Compressor Demand" and "Compressor Frequency" in flash and publish
+  # them once CAN traffic is seen after a reboot, until the SC360 sends a live value. Saves: a change must be stable for
+  # equip_save_settle_s, then at most one write every equip_save_min_min; a change TO 0 (end of a run) is saved after
+  # equip_save_zero_settle_s and at least equip_save_zero_min_s after the previous write. "false" = v8.18 (unknown after boot).
+  equip_persist: "true"
+  equip_save_settle_s: "30"
+  equip_save_min_min: "15"
+  equip_save_zero_settle_s: "10"
+  equip_save_zero_min_s: "60"
 
 esphome:
   name: ${device_name}
@@ -155,7 +164,7 @@ esphome:
   # v8.15: firmware version shown in the device info (ESPHome / HA)
   project:
     name: "stampplc.trane"
-    version: "8.18"
+    version: "8.19"
 
   # v8.8: load the saved state (only reads flash) and seed g_zone / g_pr; live bus data overrides it. Does NOT touch the CAN bus.
   on_boot:
@@ -177,6 +186,18 @@ esphome:
       then:
         - lambda: |-
             using namespace trane_zone;
+            if (${equip_persist}) {  // v8.19: load only; published later, once CAN traffic is confirmed
+              id(equip_pref) = global_preferences->make_preference<SavedEquip>(0x54523B01u);
+              SavedEquip e;
+              if (id(equip_pref).load(&e) && saved_equip_valid(e)) {
+                g_equip.stored = e;
+                g_equip.stored_valid = true;
+                ESP_LOGI("trane_state", "Loaded last-known blower/compressor values from flash: blower %d %%, compressor demand %d %%, compressor %d Hz (-1 = unknown)",
+                         (int) e.v[EQ_BLOWER], (int) e.v[EQ_COMP_DEMAND], (int) e.v[EQ_COMP_FREQ]);
+              } else {
+                ESP_LOGI("trane_state", "No saved blower/compressor values in flash");
+              }
+            }
             if (${zone_temp_persist}) {
               id(temps_pref) = global_preferences->make_preference<SavedTemps>(0x54523A01u);
               SavedTemps t;
@@ -384,7 +405,7 @@ external_components:
 
   # The trane_zone component is NOT loaded here. A local relative path would not work when this
   # package is pulled from GitHub, so each board file declares it under external_components:
-  #   - source: github://DW-23/trane-stampplc@v8.18
+  #   - source: github://DW-23/trane-stampplc@v8.19
   #     components: [trane_zone]
   # (or type: local, path: ../components for a checkout). See examples/.
 
@@ -449,6 +470,11 @@ globals:
 
   # v8.15: handle of the flash record that holds the last-known zone temperatures.
   - id: temps_pref
+    type: ESPPreferenceObject
+    restore_value: no
+
+  # v8.19: handle of the flash record that holds the last-known blower / compressor values.
+  - id: equip_pref
     type: ESPPreferenceObject
     restore_value: no
 
@@ -1728,13 +1754,19 @@ canbus:
               // ============================ OdStatus ===============================
               {
                 float cd = jnum(j, 0, j.size(), "CompDemandPercent");
-                if (cd >= 0 && cd <= 100) id(compressor_demand).publish_state(cd);
+                if (cd >= 0 && cd <= 100) {
+                  id(compressor_demand).publish_state(cd);
+                  equip_note_live(EQ_COMP_DEMAND, cd);  // v8.19
+                }
               }
               if (jsection(j, "OdStatus", s, e)) {
                 junwrap(j, s, e);
                 // publish 0 Hz too (old code kept the last non-zero value forever)
                 float hz = jnum(j, s, e, "B");
-                if (hz >= 0 && hz < 200) id(compressor_freq).publish_state(hz);
+                if (hz >= 0 && hz < 200) {
+                  id(compressor_freq).publish_state(hz);
+                  equip_note_live(EQ_COMP_FREQ, hz);  // v8.19
+                }
                 if (jstr(j, s, e, "D", v)) id(od_fault_code).publish_state(v);
               }
 
@@ -1743,7 +1775,10 @@ canbus:
                 junwrap(j, s, e);
                 if (jstr(j, s, e, "E", v) && !v.empty()) {
                   float b = jnum(j, s, e, "E");
-                  if (b >= 0 && b <= 100) id(indoor_blower).publish_state(b);   // 0 is now published
+                  if (b >= 0 && b <= 100) {
+                    id(indoor_blower).publish_state(b);   // 0 is now published
+                    equip_note_live(EQ_BLOWER, b);  // v8.19
+                  }
                   else if (std::isnan(b)) id(supply_air_fault).publish_state(v); // non-numeric = fault text
                 }
                 if (jstr(j, s, e, "D", v)) id(indoor_unit_state).publish_state(v);
@@ -2222,6 +2257,20 @@ interval:
 
           sync_sys_mode_from_state();  // v8.8: restored / last-known mode when no live one (bus up or down)
 
+          // v8.19: once CAN traffic is confirmed after boot, publish the saved blower / compressor values for the
+          // sensors that have no live value yet. Only once per boot; never while the bus is down.
+          if (${equip_persist} && ok && !g_equip.restore_done) {
+            g_equip.restore_done = true;
+            sensor::Sensor *es[EQ_COUNT] = {id(indoor_blower), id(compressor_demand), id(compressor_freq)};
+            for (int i = 0; i < EQ_COUNT; i++) {
+              const int rv = equip_restored_value(g_equip, i);
+              if (g_equip.live[i] < 0 && rv >= 0 && std::isnan(es[i]->state)) {
+                es[i]->publish_state((float) rv);
+                ESP_LOGI("trane_state", "Restored %s from flash: %d (no live value yet)", es[i]->get_name().c_str(), rv);
+              }
+            }
+          }
+
           // v8.9: no system mode of any kind -> infer one from evidence for zones that are explicitly on (see infer_system_mode)
           if (!g_sys.mode_known && ${infer_system_mode} && ok) {
             ModeEvidence ev;
@@ -2341,6 +2390,22 @@ interval:
                 ESP_LOGW("trane_state", "Saving the zone temperatures to flash FAILED");
               }
               g_temp_gate.saved(now);
+            }
+          }
+          if (${equip_persist}) {  // v8.19
+            SavedEquip es = build_equip(g_equip);
+            if (g_equip_gate.tick(es, g_equip.stored, g_equip.stored_valid, now, ${equip_save_settle_s} * 1000u,
+                                  ${equip_save_min_min} * 60000u, ${equip_save_zero_settle_s} * 1000u,
+                                  ${equip_save_zero_min_s} * 1000u)) {
+              if (id(equip_pref).save(&es)) {
+                g_equip.stored = es;
+                g_equip.stored_valid = true;
+                ESP_LOGI("trane_state", "Saved blower/compressor values to flash: blower %d %%, compressor demand %d %%, compressor %d Hz",
+                         (int) es.v[EQ_BLOWER], (int) es.v[EQ_COMP_DEMAND], (int) es.v[EQ_COMP_FREQ]);
+              } else {
+                ESP_LOGW("trane_state", "Saving the blower/compressor values to flash FAILED");
+              }
+              g_equip_gate.saved(now);  // also after a failure: do not retry every tick
             }
           }
           if (!${state_persist}) return;

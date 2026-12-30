@@ -4,6 +4,17 @@ Summary of each release, condensed from the development notes in
 [docs/release-notes-history.md](docs/release-notes-history.md). Dates are the dates in those notes.
 Unless stated otherwise, the shipped base default of `can_tx_enabled` is `"false"`.
 
+## 8.19 - 2026-12-30
+- "Indoor Blower Speed", "Compressor Demand" and "Compressor Frequency" keep their last decoded value across a reboot.
+  The values are saved to flash and published once CAN traffic is seen after boot, until the SC360 sends a live value.
+  Before 8.19 they stayed unknown until the system next started, changed or stopped. If the bus never comes up they stay unknown.
+- Saved 0 is restored as 0, so a stopped system shows 0%.
+- Flash wear: a change is written only after it has been stable for 30 s, and at most once every 15 min. A change to 0
+  (end of a run) is written after 10 s stable and at least 60 s after the previous write. The NAN published on bus loss is never saved.
+- New substitutions: `equip_persist` (default "true"), `equip_save_settle_s`, `equip_save_min_min`, `equip_save_zero_settle_s`,
+  `equip_save_zero_min_s`. `equip_persist: "false"` restores the 8.18 behaviour.
+- To update, change `v8.18` to `v8.19` in both board files.
+
 ## 8.18 - 2026-12-30
 - Zone status shows "auxiliary heat" for `HcStatus` "6" (heat pump and electric heat together).
 - "6" counts as calling, like "3", for the zone action and for inferred-mode detection.

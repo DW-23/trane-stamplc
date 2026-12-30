@@ -7,6 +7,14 @@ The SC360 sends full state mainly after a request or a UX360 session start. Chec
 `status_probe_enabled: "true"` and `can_tx_enabled: "true"`. See [status-probe.md](status-probe.md).
 Restored values from flash are shown until live data arrives.
 
+## Blower and compressor unknown after a reboot
+
+Since 8.19, "Indoor Blower Speed", "Compressor Demand" and "Compressor Frequency" show their last decoded value
+once CAN traffic is seen after a reboot (`CAN Bus OK` on), until the SC360 sends a new value. Before 8.19 they stayed
+unknown until the system next started, changed or stopped. They stay unknown if the bus never comes up, and they go
+unknown (as before) if the bus is lost later. The log shows `Loaded last-known blower/compressor values from flash`
+at boot and `Restored ... from flash` when they are published.
+
 ## Stuck session (seen on South)
 
 Symptoms: almost no valid JSON, 0x649 messages that are only a header and a final frame, requests

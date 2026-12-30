@@ -109,7 +109,7 @@ why the component lives there instead of `custom_components/`.
 
 1. Copy `examples/stamnorth.yaml` or `examples/stamplcsouth.yaml` into your ESPHome config
    folder (`/config/esphome` in the Home Assistant ESPHome add-on).
-2. Keep the tag (`v8.18`) the same for the component and the packages.
+2. Keep the tag (`v8.19`) the same for the component and the packages.
 3. Copy `secrets.yaml.example` to `secrets.yaml` next to the board file and fill in your own
    values. Never commit `secrets.yaml`.
 4. Adjust the board substitutions: `device_name`, `friendly_name`, `zone_label`, the DS18B20
@@ -135,7 +135,7 @@ substitutions:
   ota_password: !secret stamplcsouth_ota_password
 
 external_components:
-  - source: github://DW-23/trane-stampplc@v8.18
+  - source: github://DW-23/trane-stampplc@v8.19
     components: [trane_zone]
     refresh: never
 
@@ -143,28 +143,28 @@ packages:
   base:
     url: https://github.com/DW-23/trane-stampplc
     files: [packages/stamplc-base.yaml]
-    ref: v8.18
+    ref: v8.19
     refresh: never
   zone1:
     url: https://github.com/DW-23/trane-stampplc
     files:
       - path: packages/stamplc-zone.yaml
         vars: { zone_num: "1", zone_name: "South" }
-    ref: v8.18
+    ref: v8.19
     refresh: never
   zone2:
     url: https://github.com/DW-23/trane-stampplc
     files:
       - path: packages/stamplc-zone.yaml
         vars: { zone_num: "2", zone_name: "Master" }
-    ref: v8.18
+    ref: v8.19
     refresh: never
   zone3:
     url: https://github.com/DW-23/trane-stampplc
     files:
       - path: packages/stamplc-zone.yaml
         vars: { zone_num: "3", zone_name: "Upstairs" }
-    ref: v8.18
+    ref: v8.19
     refresh: never
 ```
 

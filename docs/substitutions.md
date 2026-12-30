@@ -66,6 +66,11 @@ shortened from the comments in the base package; the comments there have the ful
 | `zone_temp_max_age_h` | `"12"` | Saved zone temperatures older than this are not shown. |
 | `zone_temp_min_save_min` | `"60"` | Minimum minutes between saved-temperature writes. |
 | `zone_temp_refresh_h` | `"3"` | Saved temperatures are refreshed at least this often (hours). |
+| `equip_persist` | `"true"` | v8.19: keep the last decoded "Indoor Blower Speed", "Compressor Demand" and "Compressor Frequency" in flash (record of its own) and publish them once CAN traffic is seen after a reboot, until a live value arrives. If the bus never comes up they stay unknown. The NAN published on bus loss is never saved. `"false"` = 8.18 behaviour (unknown after a reboot). |
+| `equip_save_settle_s` | `"30"` | v8.19: a change must be stable this many seconds before it is written. |
+| `equip_save_min_min` | `"15"` | v8.19: minimum minutes between writes of normal changes. |
+| `equip_save_zero_settle_s` | `"10"` | v8.19: a change to 0 (end of a run) must be stable this many seconds before it is written. |
+| `equip_save_zero_min_s` | `"60"` | v8.19: minimum seconds between writes when a value changed to 0. The first write after boot is not delayed by either minimum. |
 | `fallback_requests` | `"true"` | v8.8 fallback requests: if after boot neither the system mode (SystemOpStatus.B) nor any ZoneMode has arrived fallback_after_s seconds after our boot SYSOP request, send GetProfile (read) requests for these profiles - the ones the UX360 itself requests at boot - one every fallback_gap_s, at most fallback_max_requests per boot, stopping as soon as the state arrives. GetProfile only (allowed with can_tx_enabled "false"); nothing here writes a setting. |
 | `fallback_after_s` | `"30"` | Fallback requests start this many seconds after the boot SYSOP request. |
 | `fallback_gap_s` | `"15"` | Seconds between fallback requests. |

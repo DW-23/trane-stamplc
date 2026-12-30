@@ -11,7 +11,7 @@
 ## First install from GitHub
 
 1. Copy `examples/stamnorth.yaml` / `examples/stamplcsouth.yaml` to your ESPHome folder.
-2. Keep `@v8.18` / `ref: v8.18` the same everywhere.
+2. Keep `@v8.19` / `ref: v8.19` the same everywhere.
 3. Add the secrets listed in `secrets.yaml.example` to your `secrets.yaml`. Use the **same**
    API keys and OTA passwords the boards use today, otherwise Home Assistant has to re-pair the
    device and OTA needs the new password.

@@ -1478,6 +1478,92 @@ int main() {
     CHECK(g_json_have && g_json_last_ms == 1234);
     g_json_have = false;
   }
+
+  {  // v8.19: last-known blower / compressor values, EquipGate (flash wear)
+    const uint32_t SETTLE = 30000, MINI = 15u * 60000u, ZSETTLE = 10000, ZMIN = 60000;
+    auto mk = [](int b, int d, int f) { SavedEquip s; s.magic = SAVED_EQUIP_MAGIC; s.v[0] = (int16_t) b; s.v[1] = (int16_t) d; s.v[2] = (int16_t) f; return s; };
+    // validation: 0 is valid, -1 unknown, out of range rejected, wrong magic rejected
+    SavedEquip ok0 = mk(0, 0, 0);
+    CHECK(saved_equip_valid(ok0) && equip_has_data(ok0));
+    CHECK(saved_equip_valid(mk(-1, 45, 199)));
+    CHECK(!saved_equip_valid(mk(-1, -1, -1)) == false);          // all unknown but right magic is structurally valid
+    CHECK(!equip_has_data(mk(-1, -1, -1)));
+    CHECK(!saved_equip_valid(mk(101, 0, 0)) && !saved_equip_valid(mk(0, 101, 0)) && !saved_equip_valid(mk(0, 0, 200)));
+    CHECK(!saved_equip_valid(mk(0, -2, 0)));
+    SavedEquip bad = mk(1, 1, 1); bad.magic = 0x54523A01u;
+    CHECK(!saved_equip_valid(bad));
+    // live tracking: only valid decoded values; snapshot overlays live on stored
+    g_equip = EquipState();
+    equip_note_live(EQ_BLOWER, NAN);
+    equip_note_live(EQ_COMP_DEMAND, 150);
+    equip_note_live(EQ_COMP_FREQ, 200);
+    CHECK(g_equip.live[0] == -1 && g_equip.live[1] == -1 && g_equip.live[2] == -1);
+    CHECK(equip_restored_value(g_equip, EQ_BLOWER) == -1);
+    g_equip.stored = mk(42, 0, 60); g_equip.stored_valid = true;
+    CHECK(equip_restored_value(g_equip, EQ_BLOWER) == 42 && equip_restored_value(g_equip, EQ_COMP_DEMAND) == 0);
+    SavedEquip snap = build_equip(g_equip);
+    CHECK(!equip_differs(snap, g_equip.stored));                 // restored values alone never cause a write
+    equip_note_live(EQ_BLOWER, 0);                               // live 0 overrides the stored 42
+    snap = build_equip(g_equip);
+    CHECK(snap.v[0] == 0 && snap.v[1] == 0 && snap.v[2] == 60 && snap.magic == SAVED_EQUIP_MAGIC);
+    equip_note_live(EQ_COMP_DEMAND, 55.4f);
+    CHECK(build_equip(g_equip).v[1] == 55);
+    // first boot, nothing stored, nothing live: no write
+    EquipGate g;
+    SavedEquip none; bool nv = false;
+    CHECK(!g.tick(mk(-1, -1, -1), none, nv, 1000, SETTLE, MINI, ZSETTLE, ZMIN));
+    // first live values: settle 30 s, first write after boot not delayed by the minimum interval
+    SavedEquip s1 = mk(40, 50, 70);
+    CHECK(!g.tick(s1, none, nv, 2000, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(!g.tick(s1, none, nv, 31000, SETTLE, MINI, ZSETTLE, ZMIN));   // 29 s stable
+    CHECK(g.tick(s1, none, nv, 32000, SETTLE, MINI, ZSETTLE, ZMIN));    // 30 s stable -> write
+    g.saved(32000);
+    SavedEquip stored = s1; bool sv = true;
+    CHECK(!g.tick(stored, stored, sv, 40000, SETTLE, MINI, ZSETTLE, ZMIN));
+    // normal change: settle, then held by the 15 min minimum
+    SavedEquip s2 = mk(45, 50, 70);
+    CHECK(!g.tick(s2, stored, sv, 50000, SETTLE, MINI, ZSETTLE, ZMIN));
+    SavedEquip s2b = mk(46, 50, 70);
+    CHECK(!g.tick(s2b, stored, sv, 60000, SETTLE, MINI, ZSETTLE, ZMIN));  // changed again: settle restarts
+    CHECK(!g.tick(s2b, stored, sv, 89000, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(!g.tick(s2b, stored, sv, 90000, SETTLE, MINI, ZSETTLE, ZMIN));  // settled, but < 15 min since last write
+    CHECK(!g.tick(s2b, stored, sv, 32000 + MINI - 1000, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(g.tick(s2b, stored, sv, 32000 + MINI, SETTLE, MINI, ZSETTLE, ZMIN));
+    g.saved(32000 + MINI); stored = s2b;
+    const uint32_t W = 32000 + MINI;
+    // change to 0 (end of a run): saved after 10 s stable and >= 60 s after the previous write
+    SavedEquip z = mk(0, 0, 0);
+    CHECK(!g.tick(z, stored, sv, W + 5000, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(!g.tick(z, stored, sv, W + 14000, SETTLE, MINI, ZSETTLE, ZMIN));   // 9 s stable
+    CHECK(!g.tick(z, stored, sv, W + 15000, SETTLE, MINI, ZSETTLE, ZMIN));   // stable, but 20 s after the last write < 60 s
+    CHECK(!g.tick(z, stored, sv, W + ZMIN - 1000, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(g.tick(z, stored, sv, W + ZMIN, SETTLE, MINI, ZSETTLE, ZMIN));
+    g.saved(W + ZMIN); stored = z;
+    CHECK(!g.tick(z, stored, sv, W + ZMIN + 10000, SETTLE, MINI, ZSETTLE, ZMIN));  // 0 stays 0: no write
+    // start of a run (0 -> nonzero) is a normal change: 15 min minimum applies
+    SavedEquip run = mk(44, 52, 75);
+    CHECK(!g.tick(run, stored, sv, W + ZMIN + 20000, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(!g.tick(run, stored, sv, W + ZMIN + 60000, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(!g.tick(run, stored, sv, W + ZMIN + MINI - 1000, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(g.tick(run, stored, sv, W + ZMIN + MINI, SETTLE, MINI, ZSETTLE, ZMIN));
+    g.saved(W + ZMIN + MINI); stored = run;
+    // a change to 0 long after the last write: written 10 s after it settled
+    const uint32_t L = W + ZMIN + MINI + 3600000u;
+    CHECK(!g.tick(z, stored, sv, L, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(g.tick(z, stored, sv, L + 10000, SETTLE, MINI, ZSETTLE, ZMIN));
+    // a flap back to the stored value writes nothing
+    EquipGate g3;
+    g3.saved(1000);
+    CHECK(!g3.tick(mk(30, 0, 0), stored, sv, 2000, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(!g3.tick(run, stored, sv, 5000, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(!g3.tick(run, stored, sv, 5000 + MINI + 1000, SETTLE, MINI, ZSETTLE, ZMIN));
+    // only one field to 0 counts as end of run (blower stops, others unchanged)
+    EquipGate g4; g4.saved(0);
+    SavedEquip b0 = mk(0, 52, 75);
+    CHECK(!g4.tick(b0, run, true, 100000, SETTLE, MINI, ZSETTLE, ZMIN));
+    CHECK(g4.tick(b0, run, true, 110000, SETTLE, MINI, ZSETTLE, ZMIN));
+    g_equip = EquipState();
+  }
   printf("all host tests passed\n");
   return 0;
 }
