@@ -65,8 +65,16 @@ then `delayed_off: 2s`.
 - **Dry:** the GPIO is high. When the logical state stays off for 2 s, the entity turns off and the
   display shows **Dry**.
 
-The low = wet interpretation follows from the pull-up plus inversion; the YAML does not describe the
-wiring of the leak probe itself. Neither leak sensor has an `on_press`, `on_release` or `on_state`
+**Probes in the reference installation:** [Seeed Grove Water Sensor](https://www.seeedstudio.com/Grove-Water-Sensor.html)
+modules (they replaced LS2600 probes that gave trouble). Seeed's
+[wiki](https://wiki.seeedstudio.com/Grove-Water_Sensor/) says the sensor trace has a weak 1 MΩ
+pull-up and that water shorts it to the grounded trace, so the signal is **LOW when wet** and HIGH
+when dry. That matches the `INPUT_PULLUP` + `inverted: true` setup above.
+
+Seeed lists the module's working voltage as 4.75-5.25 V, but the ESP32-S3 GPIOs are 3.3 V. The
+signal only reaches the module's supply voltage through the 1 MΩ pull-up, and the internal
+pull-up also holds it at 3.3 V; still, check what supply your Grove connection provides and prefer
+powering the module from 3.3 V so the dry level never exceeds the GPIO's rating. Neither leak sensor has an `on_press`, `on_release` or `on_state`
 action. The only other place in the base package that reads them is the display. The base package has
 no leak action that switches a relay or sounds the buzzer.
 
@@ -79,9 +87,16 @@ no leak action that switches a relay or sounds the buzzer.
 - On: display page 0 shows **FAULT** under "iWave".
 - Off: the display shows **Clear**.
 
-The YAML has no comments about this input and does not say what the iWave-R itself signals or how it
-is wired. The only conditions for triggering it are the channel level and the delays above. It has no
-actions.
+**Wiring in the reference installation:** the iWave-R ion generator's alarm output is two brown
+wires. One goes to any StampPLC **COM** terminal and the other to screw terminal **In2** (top row,
+position 2). In the firmware, terminal In2 is read through **AW9523 channel 5**; it is not an
+ESP32 GPIO.
+
+With the alarm contact closed to COM the channel reads low and the entity shows **Clear**; an open
+contact reads high and shows **FAULT**. That fits an alarm contact that is closed in normal operation
+and opens on a fault (inferred from the YAML logic and the reference board showing Clear in normal
+operation; check your iWave-R model's manual). If your alarm contact works the other way, add
+`inverted: true` with `!extend` (see below). The sensor has no actions.
 
 ## Inputs 1, 3, 6, 7 and 8
 
@@ -107,9 +122,9 @@ channel as those inputs. The AW9523 channels it uses are:
 - 7-12: not referenced by any AW9523 pin in the base package
 - 13-15: Input 6, 7 and 8
 
-AW9523 channel 5 sits between Input 1 (channel 4) and Input 3 (channel 6). It is **inferred** that the
-iWave-R alarm may be on Input 2's channel; the YAML does not say so. The leak sensors use ESP32 GPIO5
-and GPIO4, and nothing in the YAML assigns them to Inputs 4 or 5.
+AW9523 channel 5 is screw terminal **In2**, which the reference installation uses for the iWave-R
+alarm, so there is no separate "Input 2" entity. The leak sensors use ESP32 GPIO5 and GPIO4, and
+nothing in the YAML assigns them to Inputs 4 or 5.
 
 ## Buttons A-C
 
