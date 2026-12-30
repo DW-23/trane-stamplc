@@ -63,28 +63,38 @@ own inputs, relays and display. See [docs/board-io.md](docs/board-io.md) for the
 
 ### CAN Bus Connection
 
-The ComfortLink II bus wiring below is documented in the
-[dewbot6/esphome-trane](https://github.com/dewbot6/esphome-trane) README. Tap the four wires from
-the ComfortLink II bus at the SC360 or any accessible point in the daisy chain:
+Tap the four-wire ComfortLink II bus at the SC360, the air handler, or any accessible point in
+the daisy chain. Trane labels the bus terminals **R**, **DH**, **DL** and **B**:
 
-| Wire | Signal |
-|---|---|
-| 24VAC | System power (to 24VAC→5VDC converter) |
-| H | CAN High |
-| L | CAN Low |
-| GND | Ground (common to 24VAC→5VDC converter) |
+| Trane terminal | Usual wire colour | Signal | Connect to |
+|---|---|---|---|
+| **R** | Red | 24 VAC system power | Not needed when the StampPLC has its own 24 VDC supply (see Power below) |
+| **DH** | White | CAN High | StampPLC CAN **H** |
+| **DL** | Green | CAN Low | StampPLC CAN **L** |
+| **B** | Blue | Common / ground | Common reference (see note) |
+
+The terminal names are Trane's. The colours are the usual thermostat-cable convention, not a
+guarantee: always go by the terminal labels and check your own cable. The signal table follows the
+[dewbot6/esphome-trane](https://github.com/dewbot6/esphome-trane) README (24VAC, H, L, GND).
+
+**Before connecting, with all HVAC power off**, measure the resistance between DH and DL. A bus
+that is already terminated at both ends reads about **60 Ω**, so leave the StampPLC's switchable
+120 Ω CAN termination **off** for a mid-bus tap. Only turn it on if your tap is at the physical
+end of the bus and the reading shows a missing terminator (about 120 Ω or open).
+
+**Ground note:** the upstream notes share B (ground) with the ESP so the CAN transceiver has a
+common reference. The StampPLC transceiver is not isolated; decide this for your installation and
+check M5Stack's StampPLC documentation.
 
 > The bus runs at **50 kbps**. This is configured in the YAML (`bit_rate: 50kbps`) — do not change it.
 
 On the StampPLC, the CAN pins are set in `packages/stamplc-base.yaml`:
 `can_tx_gpio: "42"` and `can_rx_gpio: "43"` (comment there: "StampPLC PWR-CAN pins
 (SIT1044QTK/3: TXD <- G42 via 100R, RXD -> G43 via 100R; STB is tied to GND on the board)").
-Only **H** and **L** go to the StampPLC's CAN connections.
+The terminal layout of the StampPLC PWR-CAN connector is not documented here; use M5Stack's
+StampPLC pinout for which screw terminal is H, L and ground.
 
-The wire colours and the terminal layout of the StampPLC PWR-CAN connector and of the Trane side
-are **not documented** here; check them against your own equipment before connecting.
-
-**Power:** the 24VAC→5VDC converter row above describes the upstream project's setup. The
+**Power:** the upstream project powers its AtomS3 from R (24 VAC) through a 24VAC→5VDC converter. The
 reference StampPLC installation uses its own 24 V DIN-rail supply, separate from the thermostat's
 24 VAC, and leaves the bus's red wire unconnected at the StampPLC bus connector. Power the
 StampPLC only as M5Stack specifies for the StampPLC; do not assume the upstream power wiring
