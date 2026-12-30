@@ -1,0 +1,2 @@
+[15:08:58.689][I][trane_raw:1299]: 649 msg ok#1 len=55 first byte=0x7B: {"ScheduleSettings":{"Update":{"WeeklySchEnable":"0"}}}
+[15:08:58.794][I][trane_raw:1299]: 649 msg ok#2 len=47 first byte=0x7B: {"ZoneStatus":{"Update":{"2":{"HoldText":""}}}}

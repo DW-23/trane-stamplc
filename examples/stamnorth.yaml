@@ -1,0 +1,51 @@
+# North system: UX360 FW 12.02, zones North (1) + Bedrooms (2)
+substitutions:
+  device_name: "stamplcnorth"
+  friendly_name: "Trane StamNorth"
+  zone_label: "North"
+  ds1_address: "0x0000000000000000"   # replace with your DS18B20 1-Wire address
+  ds2_address: "0x0000000000000000"   # replace with your DS18B20 1-Wire address
+  ds3_address: "0x0000000000000000"   # replace with your DS18B20 1-Wire address
+  can_raw_log: "false"
+  boot_wait_max_s: "20"
+  can_tx_enabled: "true"
+  status_probe_enabled: "true"
+
+  # Secrets stay in your local secrets.yaml (see secrets.yaml.example). The base package reads
+  # Wi-Fi and fallback-hotspot credentials from these substitutions, because a package loaded
+  # from GitHub cannot use !secret itself.
+  wifi_ssid: !secret wifi_ssid
+  wifi_password: !secret wifi_password
+  fallback_password: !secret fallback_pass
+  api_encryption_key: !secret stamplcnorth_api_key
+  ota_password: !secret stamplcnorth_ota_password
+
+# trane_zone custom component from this repository, pinned to a release tag.
+external_components:
+  - source: github://DW-23/trane-stampplc@v8.18
+    components: [trane_zone]
+    refresh: never   # a tag never changes; bump the tag to update
+
+packages:
+  # Base and zone packages from the same tag. For a local checkout, use instead:
+  #   base: !include ../packages/stamplc-base.yaml
+  #   zone1: !include { file: ../packages/stamplc-zone.yaml, vars: { zone_num: "1", zone_name: "..." } }
+  base:
+    url: https://github.com/DW-23/trane-stampplc
+    files: [packages/stamplc-base.yaml]
+    ref: v8.18
+    refresh: never
+  zone1:
+    url: https://github.com/DW-23/trane-stampplc
+    files:
+      - path: packages/stamplc-zone.yaml
+        vars: { zone_num: "1", zone_name: "North" }
+    ref: v8.18
+    refresh: never
+  zone2:
+    url: https://github.com/DW-23/trane-stampplc
+    files:
+      - path: packages/stamplc-zone.yaml
+        vars: { zone_num: "2", zone_name: "Bedrooms" }
+    ref: v8.18
+    refresh: never

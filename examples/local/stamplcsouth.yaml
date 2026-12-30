@@ -1,0 +1,41 @@
+# Local-checkout copy of ../stamplcsouth.yaml (no GitHub needed).
+# South system: UX360 FW 09.04, zones South (1) + Master (2) + Upstairs (3)
+substitutions:
+  device_name: "stamplcsouth"
+  friendly_name: "Trane StamSouth"
+  zone_label: "South"
+  status_probe_zones: "3"
+  ds1_address: "0x0000000000000000"   # replace with your DS18B20 1-Wire address
+  ds2_address: "0x0000000000000000"   # replace with your DS18B20 1-Wire address
+  ds3_address: "0x0000000000000000"   # replace with your DS18B20 1-Wire address
+  can_raw_log: "false"
+  boot_wait_max_s: "20"
+  can_tx_enabled: "true"
+  status_probe_enabled: "true"
+
+  # Secrets stay in your local secrets.yaml (see secrets.yaml.example). The base package reads
+  # Wi-Fi and fallback-hotspot credentials from these substitutions, because a package loaded
+  # from GitHub cannot use !secret itself.
+  wifi_ssid: !secret wifi_ssid
+  wifi_password: !secret wifi_password
+  fallback_password: !secret fallback_pass
+  api_encryption_key: !secret stamplcsouth_api_key
+  ota_password: !secret stamplcsouth_ota_password
+
+# trane_zone custom component from this repository (local checkout).
+external_components:
+  - source:
+      type: local
+      path: ../../components
+    components: [trane_zone]
+
+packages:
+  # Local checkout variant: packages and component come from this repository on disk.
+  base:
+    !include ../../packages/stamplc-base.yaml
+  zone1:
+    !include { file: ../../packages/stamplc-zone.yaml, vars: { zone_num: "1", zone_name: "South" } }
+  zone2:
+    !include { file: ../../packages/stamplc-zone.yaml, vars: { zone_num: "2", zone_name: "Master" } }
+  zone3:
+    !include { file: ../../packages/stamplc-zone.yaml, vars: { zone_num: "3", zone_name: "Upstairs" } }

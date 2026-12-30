@@ -1,0 +1,27 @@
+# Secrets
+secrets.yaml
+**/secrets.yaml
+!secrets.yaml.example
+
+# ESPHome build output
+.esphome/
+**/.esphome/
+
+# Build dirs and binaries
+build/
+hosttest/test
+tests/test
+*.bin
+*.elf
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

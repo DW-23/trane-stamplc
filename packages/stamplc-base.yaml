@@ -1,0 +1,2516 @@
+# ---------------------------------------------------------------------------
+# Defaults - any of these can be overridden in the board file's substitutions.
+# ---------------------------------------------------------------------------
+substitutions:
+  # v8.17c: shown by the diagnostic text sensor "StampPLC Config Version"; must match esphome.project.version.
+  # (v8.17d: "Trane Firmware Version" is no longer a substitution; it mirrors the live VersionDetails Config Version.)
+  stamplc_config_version: "8.18"
+  # UX360 SystemMode / SystemOpStatus.B codes (seen in the original code: A/B/C).
+  mode_code_heat: "A"
+  mode_code_cool: "B"
+  mode_code_off: "C"
+  # Auto (heat_cool) is NOT used here and stays disabled: the UX360 Auto code is unknown.
+  mode_code_heat_cool: ""
+  supports_heat_cool: "false"
+  # SpOverride HoldType written by HA. "2" is what the original code sent and the
+  # UX360 then shows "Holding Permanently" (schedule is overridden until changed).
+  hold_type: "2"
+  min_setpoint_f: "55"
+  max_setpoint_f: "90"
+  deadband_f: "3"
+  # Bus is considered down when no CAN frame at all was seen for this long (ms).
+  bus_timeout_ms: "90000"
+  # Drop a multi-frame JSON message when a frame is missing. Set to "false" ONLY if
+  # the "CAN JSON Dropped" counter climbs with every message (= framing assumption wrong).
+  can_strict_sequence: "true"
+  # v5: master switch for ALL CAN transmits (boot GetProfile, retries, setpoint/mode writes).
+  # DEFAULT "false" = pure listen-and-read: in the v3 and v4 logs every "Bus off" / "error-passive"
+  # event came within ms after a GetProfile transmit (12/8 17:15:10, 17:15:40, 17:29:14).
+  # Set to "true" in the board file only for the deliberate write test (migration step 4).
+  can_tx_enabled: "false"
+  # v8.13 DIAGNOSTIC (restart investigation): TWAI controller mode. "NORMAL" = as before (ACKs frames, can transmit).
+  # "LISTENONLY" = receive only: no ACK bit, no error frames, and NOTHING is transmitted (TX path of every script is skipped).
+  # Use it ONLY for the boot test described in the README ("does the UX360 still re-announce itself when we only listen?").
+  # Valid values: NORMAL, LISTENONLY.  (NO_ACK also exists but is not useful here.)
+  can_mode: "NORMAL"
+  # v8.14: leave the CAN bus cleanly before an OTA flash and before every software reboot (restart / safe-mode button,
+  # end of OTA): wait for our TX to drain (bounded 100 ms), stop the TWAI controller (no ACKs / error frames), and hold the
+  # TX pin high (recessive) as a plain GPIO. Resumes the controller if an OTA fails/aborts. "false" = v8.13 behaviour.
+  can_safe_shutdown: "true"
+  # v8.14: at boot, hold the controller stopped for this long after ESPHome started it (TX pin held recessive), then
+  # start it on an idle bus. "0" = no hold. Only active with can_safe_shutdown "true".
+  can_boot_hold_ms: "2000"
+  # StampPLC PWR-CAN pins (SIT1044QTK/3: TXD <- G42 via 100R, RXD -> G43 via 100R; STB is tied to GND on the board).
+  can_tx_gpio: "42"
+  can_rx_gpio: "43"
+  # v6: allow ONLY the read request {"GetProfile":"SYSOP"} (once at boot + up to
+  # getprofile_max_retries retries, 60 s apart) while can_tx_enabled stays "false" (writes blocked).
+  # Evidence (v4/v5 logs): the SC360 sends its full state (zones, setpoints, mode, names - ~880 frames)
+  # only after a GetProfile; with no request (v5) only change updates arrive and most values stay unknown.
+  can_request_state: "true"   # v7: default on - the v6 log shows the mode only arrived after read requests
+  # v6 diagnostic: log raw 0x649 frames (hex) at INFO under tag "trane_raw" - the first 200 frames
+  # after boot, then at most 1 per second - plus one line per completed message (length + first
+  # 60 chars). Certificate/secret-looking content is never printed. Set "false" after the trial.
+  can_raw_log: "false"   # v7: off by default (the 0x649 framing is now known); set "true" only to debug
+  # v8: how our messages are framed on 0x641. "native" (default) = byte-for-byte what the other nodes send:
+  # header C2 0A 30 00 <len+1 LE16> 00 00, frames 01..63, final 0x80|frame count, NUL-terminated, then the
+  # zero-filled end-marker frame (C1/D9/D5/D1/CD/C9/C5). "legacy" = the pre-v8 encoding (header C2 <len> 00..,
+  # no 0A 30, no NUL, no end marker); in v3-v7 every second GetProfile ended in "Bus off" within 26-74 ms.
+  can_tx_framing: "native"
+  # v8: before a transmit wait until no frame was seen on 0x641/0x649 for this long (ms) - nodes ack on 0x641 within
+  # ~3-7 ms of a message, and a frame of ours at the same moment (same CAN ID, different data) is a bit error for both.
+  # The wait is bounded (5 s); if the bus never goes quiet the send is skipped (the 60 s retry tries again).
+  can_tx_quiet_ms: "150"
+  # v4: how many times (60 s apart) to re-send GetProfile after boot while the mode or
+  # zone-1 setpoints are still unknown. Never sent while the bus is silent.
+  getprofile_max_retries: "4"
+  # v8.1: seconds between GetProfile retries while the mode is still unknown. The 12/9 v8 log showed the SC360 now
+  # answers a native GetProfile within ~40 ms, so a short interval is safe (v7 needed 60 s because replies took 25 s).
+  getprofile_retry_s: "20"
+  # v8.2: boot-time GetProfile: after the first received 0x641/0x649 frame wait boot_quiet_s (covers the thermostat's
+  # own boot burst of ~6 s), give up waiting after boot_wait_max_s.  The 20 s retries stay the fallback.
+  boot_quiet_s: "8"
+  boot_wait_max_s: "20"   # v8.4 bw20: was "60"; the 12/9 12:47 log with "20" on South filled the zones (first send up 20 s)
+  # A zone shows the system's heating/cooling action only while its own airflow (%) is
+  # above this. Observed on North: an idle zone sits at 23-33 %, a calling zone reaches 100 %.
+  zone_airflow_min_pct: "40"
+  zone_action_by_airflow: "false"
+  # v7 per-zone action. "setpoint" (default) = a zone shows the system's heating/cooling only while its own
+  # temperature says it is calling: heating when zone temp <= heat setpoint + zone_call_start_f, back to
+  # idle when zone temp >= heat setpoint + zone_call_stop_f (mirror for cooling). "system" = v3-v6
+  # behaviour (every zone mirrors the system action).
+  # v8.14 "hcstatus" (default) = the SC360's per-zone call ZoneStatus.N.HcStatus ("3" = calling, "6" = auxiliary heat / calling, "1"/"C"/"4"/"0" = not);
+  # the SC360 called heat for North at 72 F with Hsp 71 (12/9 14:34), which the 0.5 F setpoint rule shows as idle.
+  # An unknown/unseen HcStatus (e.g. after a boot before the burst, or a cooling code not yet captured) uses "setpoint".
+  zone_action_mode: "hcstatus"
+  zone_call_start_f: "0.5"
+  zone_call_stop_f: "1.0"
+  # v8.8 persistence: keep the last-known system mode, per-zone ZoneMode and Hsp/Csp in flash and seed the cards with
+  # them at boot (live bus data always overrides). Flash writes only on change: the change must be stable for
+  # state_save_settle_s (one write for a whole boot burst) and writes are at least state_save_min_s apart.
+  state_persist: "true"
+  state_save_settle_s: "20"
+  state_save_min_s: "300"
+  # v8.15: last-known zone room temperatures (flash record of its own). Shown on the zone CARD only while the zone has no live
+  # temperature (zones 2-6 get theirs only from the SC360 burst / on change) and the record is younger than zone_temp_max_age_h.
+  # Written when a zone moved >= 1 F (at most every zone_temp_min_save_min) or every zone_temp_refresh_h. "false" = v8.14.
+  zone_temp_persist: "true"
+  zone_temp_max_age_h: "12"
+  zone_temp_min_save_min: "60"
+  zone_temp_refresh_h: "3"
+  # v8.8 fallback requests: if after boot neither the system mode (SystemOpStatus.B) nor any ZoneMode has arrived
+  # fallback_after_s seconds after our boot SYSOP request, send GetProfile (read) requests for these profiles - the ones
+  # the UX360 itself requests at boot - one every fallback_gap_s, at most fallback_max_requests per boot, stopping as soon
+  # as the state arrives. GetProfile only (allowed with can_tx_enabled "false"); nothing here writes a setting.
+  fallback_requests: "true"
+  fallback_after_s: "30"
+  fallback_gap_s: "15"
+  fallback_max_requests: "4"
+  fallback_profiles: "ZONESTATE,THERMOSETTINGS,INDOORSTATE,ODSTATE"
+  # v8.9: a zone whose own ZoneMode is "on" but whose system mode (SystemOpStatus.B) is unknown (no live / restored / last-known
+  # value) shows an INFERRED mode instead of staying OFF: stage text "Cool" -> cool, any zone HcStatus "3" -> heat, else the
+  # outdoor air temperature (below infer_heat_below_f -> heat, otherwise cool). Never saved to flash, never counts as live;
+  # State Source says "mode INFERRED (...)". Set infer_system_mode "false" to keep the v8.8 behaviour (card stays OFF).
+  infer_system_mode: "true"
+  infer_heat_below_f: "65"
+  # v8.10 OPT-IN experiment, NOT enabled: after a boot with no burst (no 0x649 message and no UnitID from the thermostat) by
+  # unitid_replay_after_s, replay ONCE the three UnitID messages the North UX360 sent at its boot (same framing; the serial is replaced by a placeholder in this public repo).
+  # North board only. Independent of can_tx_enabled. See README "UnitID replay".
+  unitid_replay: "false"
+  unitid_replay_after_s: "45"
+  # v8.16 OPT-IN: HA button "Request Full Status (experimental)" sends ONE candidate (chosen with the
+  # "Status Probe Candidate" select, default candidate 2) to make the SC360 re-send the full ZoneStatus/ZoneSettings/SystemOpStatus
+  # without a UX360 re-announce. Works only if status_probe_enabled AND can_tx_enabled are "true"; at most one send every 30 s.
+  # See README "Request Full Status".
+  status_probe_enabled: "false"
+  status_probe_window_s: "6"
+  # v8.17g (default on): send candidate 2 (RemoveProfile+GetProfile ZONESTATE and SYSOP) automatically ONCE per boot, at least
+  # status_probe_boot_after_s after our boot SYSOP request and after the fallback GetProfile sequence, if no live zone
+  # mode/setpoint has arrived for this board's zones (status_probe_zones: North 2, South 3) OR no live SystemOpStatus.B has
+  # arrived, and no UX360 UnitID was seen in the last 10 s. Still needs status_probe_enabled and can_tx_enabled "true".
+  # Set "false" to disable. "Status Probe" shows what it did. See README "Automatic at boot".
+  status_probe_on_boot: "true"
+  status_probe_boot_after_s: "30"
+  status_probe_zones: "2"
+  # v8.16 OPT-IN, NOT enabled: when a zone's temperature is unknown, show its active setpoint as the card temperature so the
+  # thermostat card draws a number instead of the mode text. It is NOT a measurement (README "Placeholder temperature").
+  zone_temp_placeholder: "false"
+  # v8.17: "Trane Alarm Active" (SC360 ActiveAlarms on 0x649). Real traffic (11 events, both boards): an Update lists the alarms
+  # (SOP 004.00 + SOP 004.02, Level 2, B always "1"), a separate Deleted message clears them 2-76 s later. B never changes.
+  # alarm_active_mode "cleared" (default): on while an alarm was received and not yet Deleted, but never longer than
+  #   alarm_active_window_min after the last Update (guard for a missed Deleted).
+  # alarm_active_mode "window": on for alarm_active_window_min after ANY Update, whether it was Deleted or not.
+  alarm_active_mode: "cleared"
+  alarm_active_window_min: "60"
+  # v8.17: "Trane Data Stale". The UX360/SC360 JSON traffic is event driven (HA statistics 12/9-12/10: healthy boards had 2-2.5 h
+  # with no complete message), so the default is large. stale_boot_grace_min: with no complete 0x641/0x649 message since boot
+  # the sensor turns on after this many minutes of uptime (first messages normally arrive 12-48 s after boot).
+  stale_after_min: "720"
+  stale_boot_grace_min: "5"
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  min_version: 2026.11.0
+  # v8.15: firmware version shown in the device info (ESPHome / HA)
+  project:
+    name: "stampplc.trane"
+    version: "8.18"
+
+  # v8.8: load the saved state (only reads flash) and seed g_zone / g_pr; live bus data overrides it. Does NOT touch the CAN bus.
+  on_boot:
+    # v8.14: before the canbus setup (priority 800): TX pin high as a GPIO (the SIT1044 TXD also has an internal pull-up).
+    - priority: 1000
+      then:
+        - lambda: |-
+            trane_zone::can_capture_prev_run();
+            if (${can_safe_shutdown}) trane_zone::can_hold_tx_recessive(${can_tx_gpio});
+    # v8.14: right after the canbus setup: stop again, hold TX recessive, then start on an idle bus after can_boot_hold_ms.
+    - priority: 790
+      then:
+        - lambda: |-
+            if (${can_safe_shutdown} && ${can_boot_hold_ms} > 0) trane_zone::can_safe_stop(${can_tx_gpio}, "boot hold");
+        - delay: ${can_boot_hold_ms}ms
+        - lambda: |-
+            if (${can_safe_shutdown} && ${can_boot_hold_ms} > 0) trane_zone::can_resume(${can_tx_gpio}, ${can_rx_gpio}, "end of boot hold");
+    - priority: 600
+      then:
+        - lambda: |-
+            using namespace trane_zone;
+            if (${zone_temp_persist}) {
+              id(temps_pref) = global_preferences->make_preference<SavedTemps>(0x54523A01u);
+              SavedTemps t;
+              if (id(temps_pref).load(&t) && saved_temps_valid(t)) {
+                g_temps_stored = t;
+                g_temps_stored_valid = true;
+                seed_temps(t);
+                ESP_LOGI("trane_state", "Restored last-known zone temperatures from flash: zone1 %.1f zone2 %.1f F (saved epoch %u)",
+                         t.tenths[1] / 10.0f, t.tenths[2] / 10.0f, (unsigned) t.saved_epoch);
+              } else {
+                ESP_LOGI("trane_state", "No saved zone temperatures in flash");
+              }
+            }
+            if (!${state_persist}) return;
+            id(state_pref) = global_preferences->make_preference<SavedState>(0x54523801u);
+            SavedState s;
+            if (id(state_pref).load(&s) && saved_state_valid(s)) {
+              g_pr.stored = s;
+              g_pr.stored_valid = true;
+              seed_state(s);
+              sync_sys_mode_from_state();
+              ESP_LOGI("trane_state", "Restored last-known state from flash: system mode code %d, zone1 mode %d hsp %d csp %d, zone2 mode %d hsp %d csp %d (saved epoch %u)",
+                       (int) s.sys_mode, (int) s.zone_mode[1], (int) s.hsp[1], (int) s.csp[1], (int) s.zone_mode[2],
+                       (int) s.hsp[2], (int) s.csp[2], (unsigned) s.saved_epoch);
+            } else {
+              ESP_LOGI("trane_state", "No valid saved state in flash (first boot with v8.8, or layout changed)");
+            }
+
+  # v8.14: every software reboot (restart / safe-mode button, end of an OTA, HA "reboot") runs on_shutdown first.
+  on_shutdown:
+    - priority: 1000
+      then:
+        - lambda: |-
+            if (${can_safe_shutdown}) trane_zone::can_safe_stop(${can_tx_gpio}, "shutdown/reboot");
+
+  devices:
+    - id: dev_thermostat
+      name: "${zone_label} Trane Thermostat"
+      relation: child
+    - id: dev_sc360
+      name: "${zone_label} Trane Controller"
+      relation: child
+    - id: dev_air_handler
+      name: "${zone_label} Trane Air Handler"
+      relation: child
+    - id: dev_heat_pump
+      name: "${zone_label} Trane Heat Pump"
+      relation: child
+    - id: dev_can_trace
+      name: "${zone_label} Trane Can Trace"
+      relation: child
+    - id: dev_remote_sensor_1
+      name: "${zone_label} Remote Temp Sensor 1"
+      relation: child
+    - id: dev_remote_sensor_2
+      name: "${zone_label} Remote Temp Sensor 2"
+      relation: child
+      
+esp32:
+  flash_size: 8MB
+  variant: ESP32S3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  baud_rate: 115200
+  logs:
+    sensor: WARN
+    canbus: WARN
+    can649: WARN
+    can641: WARN
+    can490: DEBUG
+    can386: WARN
+    can5c9: WARN
+    can5c1: WARN
+    trane_raw: INFO    # v6 raw-frame diagnostic (can_raw_log)
+    trane_tx: INFO
+
+api:
+  encryption:
+    key: ${api_encryption_key}
+
+  # Kept for backwards compatibility with existing HA scripts
+  # (esphome.<device>_set_temperature / _set_mode). Both now go through the
+  # zone-1 climate entity, so they get range/deadband checks and write verification.
+  actions:
+    - action: set_temperature
+      variables:
+        target_temp_low: float
+        target_temp_high: float
+      then:
+        - lambda: |-
+            auto call = id(zone1_climate).make_call();
+            call.set_target_temperature_low(target_temp_low);
+            call.set_target_temperature_high(target_temp_high);
+            call.perform();
+
+    - action: set_mode
+      variables:
+        mode: string
+      then:
+        - lambda: |-
+            // Unknown strings are rejected by the climate call (the old code
+            // turned the system OFF for anything that was not heat/cool).
+            auto call = id(zone1_climate).make_call();
+            call.set_mode(mode);
+            call.perform();
+
+
+# v8.13 diagnostic: why did the board start (power on / software restart after OTA or the HA restart button / brownout / watchdog)?
+# Logged at boot and published as "Reset Reason" so each UX360 re-announce can be matched to the kind of board restart.
+# v8.13a: HA restart / safe-mode buttons for the UX360 restart-correlation boot tests (HA restart vs flash, LISTENONLY).
+button:
+  - platform: restart
+    name: "${zone_label} Trane Restart"
+    id: restart_button
+  - platform: safe_mode
+    name: "${zone_label} Trane Safe Mode Boot"
+    entity_category: config
+    id: safe_mode_button
+  # v8.16 OPT-IN: one status-probe candidate per press (select "Status Probe Candidate"); refused (logged + "Status Probe"
+  # text) unless status_probe_enabled and can_tx_enabled are both "true"; rate limit 30 s; result in "Status Probe".
+  - platform: template
+    name: "Request Full Status (experimental)"
+    id: status_probe_button
+    entity_category: config
+    icon: "mdi:database-refresh"
+    on_press:
+      - lambda: |-
+          using namespace trane_zone;
+          const uint32_t now = millis();
+          const int cand = probe_index(id(status_probe_select).current_option());
+          std::string why;
+          if (probe_press_check(g_probe, now, ${status_probe_enabled}, ${can_tx_enabled}, cand, 30000u, why) != 0) {
+            ESP_LOGW("trane_probe", "Request Full Status: NOT sent - %s", why.c_str());
+            id(status_probe_text).publish_state("not sent: " + why);
+            return;
+          }
+          const auto msgs = probe_messages(cand, g_zone[1], &why);
+          if (msgs.empty()) {
+            ESP_LOGW("trane_probe", "Request Full Status: candidate '%s' NOT sent - %s", probe_option_name(cand), why.c_str());
+            id(status_probe_text).publish_state(std::string("not sent: ") + probe_option_name(cand) + " - " + why);
+            return;
+          }
+          probe_start(g_probe, cand, now);
+          ESP_LOGW("trane_probe", "Request Full Status: sending candidate '%s' (%u message(s))", probe_option_name(cand),
+                   (unsigned) msgs.size());
+          for (size_t i = 0; i < msgs.size(); i++) {
+            ESP_LOGW("trane_probe", "  probe msg %u/%u: %s", (unsigned) (i + 1), (unsigned) msgs.size(), msgs[i].c_str());
+            id(can_transmit_json).execute(msgs[i]);
+          }
+          id(status_probe_text).publish_state(std::string("sent: ") + probe_option_name(cand) + " - watching");
+
+debug:
+
+ota:
+  - platform: esphome
+    password: ${ota_password}
+    on_begin:
+      - lambda: |-
+          if (${can_safe_shutdown}) trane_zone::can_safe_stop(${can_tx_gpio}, "OTA begin");
+    on_error:
+      - lambda: |-
+          if (${can_safe_shutdown}) trane_zone::can_resume(${can_tx_gpio}, ${can_rx_gpio}, "OTA error");
+    on_abort:
+      - lambda: |-
+          if (${can_safe_shutdown}) trane_zone::can_resume(${can_tx_gpio}, ${can_rx_gpio}, "OTA aborted");
+  - platform: web_server
+    on_begin:
+      - lambda: |-
+          if (${can_safe_shutdown}) trane_zone::can_safe_stop(${can_tx_gpio}, "OTA begin");
+    on_error:
+      - lambda: |-
+          if (${can_safe_shutdown}) trane_zone::can_resume(${can_tx_gpio}, ${can_rx_gpio}, "OTA error");
+    on_abort:
+      - lambda: |-
+          if (${can_safe_shutdown}) trane_zone::can_resume(${can_tx_gpio}, ${can_rx_gpio}, "OTA aborted");
+
+wifi:
+  id: wifi_1
+  ssid: ${wifi_ssid}
+  password: ${wifi_password}
+  reboot_timeout: 15min
+  power_save_mode: none
+  ap:
+    ssid: "${zone_label} Fallback Hotspot"
+    password: ${fallback_password}
+
+web_server:
+  port: 80
+  version: 3
+  log: true
+  local: true
+
+captive_portal:
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/Beormund/esphome-m5stamplc
+      ref: main
+    components: [aw9523, lm75b, rx8130]
+    refresh: 1d
+
+  # The trane_zone component is NOT loaded here. A local relative path would not work when this
+  # package is pulled from GitHub, so each board file declares it under external_components:
+  #   - source: github://DW-23/trane-stampplc@v8.18
+  #     components: [trane_zone]
+  # (or type: local, path: ../components for a checkout). See examples/.
+
+time:
+  - platform: rx8130
+    id: rx8130_time
+    update_interval: 30 min
+    on_time_sync:
+      then:
+        - component.update: vdu
+  - platform: sntp
+    id: sntp_time
+    timezone: US/Central
+    on_time_sync:
+      then:
+        - rx8130.write_time:
+            id: rx8130_time
+        - component.update: vdu
+    on_time:
+      - cron: '0 * * * * *'
+        then:
+          - component.update: vdu
+
+i2c:
+  sda: GPIO13
+  scl: GPIO15
+  scan: false
+
+spi:
+  clk_pin: GPIO7
+  mosi_pin: GPIO8
+  miso_pin: GPIO9
+
+uart:
+  tx_pin:
+    number: GPIO0
+    ignore_strapping_warning: true
+  rx_pin: GPIO39
+  baud_rate: 9600
+  parity: EVEN
+
+globals:
+  - id: double_beep
+    type: std::string
+    max_restore_data_length: 34
+    initial_value: '"two_short:d=4,o=5,b=100:16e6,16e6"'
+
+  - id: current_display_page
+    type: int
+    restore_value: no
+    initial_value: '0'
+
+  - id: getprofile_tries
+    type: int
+    restore_value: no
+    initial_value: '0'
+
+  # v8.8: handle of the flash record that holds the last-known state (see on_boot and the 10 s interval).
+  - id: state_pref
+    type: ESPPreferenceObject
+    restore_value: no
+
+  # v8.15: handle of the flash record that holds the last-known zone temperatures.
+  - id: temps_pref
+    type: ESPPreferenceObject
+    restore_value: no
+
+# NOTE: the old "last_*" globals (restore_value: yes, initial 50/70) were removed.
+# Template sensors used to re-publish them every 60 s, so after a reboot or a dead
+# bus HA kept showing restored or made-up values (e.g. "Temp Sensor 3" = 70.0, and
+# several sensors flip-flopped between the live value and the default because the
+# CAN handler never updated the global). Per-zone/system state now lives in
+# trane_zone::g_zone[] / g_sys (custom_components/trane_zone).
+
+# ---------------------------------------------------------------------------
+# Transmit script - sends a JSON string as segmented CAN frames on 0x641
+# ---------------------------------------------------------------------------
+script:
+  - id: can_transmit_json
+    mode: queued
+    max_runs: 8
+    parameters:
+      payload: string
+    then:
+      # v8: wait for a quiet bus (bounded) so our frames cannot overlap a node's ack (same CAN ID 0x641).
+      - wait_until:
+          condition:
+            lambda: |-
+              return (millis() - trane_zone::g_last_641_649_ms) >= (uint32_t) ${can_tx_quiet_ms};
+          timeout: 5s
+      - lambda: |-
+          using namespace trane_zone;
+          if (payload.empty()) return;
+          if (g_can_stopped) {  // v8.14: controller stopped (boot hold / OTA / shutdown)
+            ESP_LOGW("trane_tx", "CAN controller stopped (%s): not sent: %s", g_can_stop_reason, payload.c_str());
+            id(can_last_tx).publish_state(std::string("up ") + std::to_string(millis() / 1000) + "s: not sent (CAN stopped)");
+            return;
+          }
+          if (std::string("${can_mode}") != "NORMAL") {  // v8.13: listen-only boot test - the TWAI driver must not be asked to send
+            ESP_LOGI("trane_tx", "CAN mode ${can_mode} (listen-only test): nothing is sent: %s", payload.c_str());
+            id(can_last_tx).publish_state(std::string("up ") + std::to_string(millis() / 1000) + "s: not sent (can_mode ${can_mode})");
+            return;
+          }
+          const bool is_request = payload.rfind("{\"GetProfile\"", 0) == 0;
+          if (!${can_tx_enabled} && !(${can_request_state} && is_request)) {
+            g_blocked_by_tx_gate++;
+            ESP_LOGI("trane_tx", "CAN TX disabled (can_tx_enabled=false, can_request_state=${can_request_state}); not sent: %s",
+                     payload.c_str());
+            id(can_last_tx).publish_state(std::string("up ") + std::to_string(millis() / 1000) + "s: BLOCKED by TX gate");
+            return;
+          }
+          if ((millis() - g_last_641_649_ms) < (uint32_t) ${can_tx_quiet_ms}) {
+            ESP_LOGW("trane_tx", "Bus not quiet for %u ms after waiting 5 s - not sent (will retry): %s",
+                     (unsigned) ${can_tx_quiet_ms}, payload.c_str());
+            g_skip_quiet_bus++;
+            id(can_last_tx).publish_state(std::string("up ") + std::to_string(millis() / 1000) + "s: SKIPPED (bus not quiet)");
+            return;
+          }
+          g_tx_starts++;
+          const bool native = std::string("${can_tx_framing}") != "legacy";
+          const auto frames = encode_json_frames(payload, native);
+          int errors = 0;
+          g_last_tx_ms = millis();
+          for (size_t n = 0; n < frames.size(); n++) {
+            if (id(hvac_can).send_data(0x641, false, frames[n]) != canbus::ERROR_OK) errors++;
+            if (${can_raw_log}) {
+              char hex[3 * 8 + 1] = {0};
+              for (size_t i = 0; i < frames[n].size() && i < 8; i++)
+                snprintf(hex + 3 * i, 4, "%02X ", frames[n][i]);
+              ESP_LOGI("trane_raw", "TX %s #%u/%u %s", native ? "native" : "legacy", (unsigned) (n + 1),
+                       (unsigned) frames.size(), hex);
+            }
+            if (n + 1 < frames.size())
+              delay(3);   // 50 kbps: one 8-byte frame takes ~2.6 ms on the wire; real nodes use 3-4 ms
+          }
+          {
+            char st[160];
+            char rx[40] = "first 641/649 rx: none";
+            if (g_first_json_rx_ms)
+              snprintf(rx, sizeof(rx), "first 641/649 rx: up %us", (unsigned) (g_first_json_rx_ms / 1000));
+            snprintf(st, sizeof(st), "up %us: %s %u frames %s; %s; calls %u, skipped %u, blocked %u",
+                     (unsigned) (millis() / 1000), native ? "native" : "legacy", (unsigned) frames.size(),
+                     errors ? "SEND ERROR" : "queued ok", rx, (unsigned) g_tx_starts, (unsigned) g_skip_quiet_bus,
+                     (unsigned) g_blocked_by_tx_gate);
+            id(can_last_tx).publish_state(st);
+          }
+          if (errors)
+            ESP_LOGE("trane_tx", "%d CAN frame(s) failed to send - message lost: %s", errors, payload.c_str());
+          else
+            ESP_LOGI("trane_tx", "Sent (%s, %u frames): %s", native ? "native" : "legacy", (unsigned) frames.size(),
+                     payload.c_str());
+          // v8.16b: our own transmission counts as bus activity, so the NEXT queued message waits can_tx_quiet_ms after it.
+          // North candidate 2 (logs/north_v8_16_probe_c2.log 20:06:21-22 CST): 4 probe messages were sent back to back (11 ms
+          // after the previous message), frames failed ("send ... error 2") and the controller went BUS OFF for 1 s; only the
+          // first message (RemoveProfile ZONESTATE) went out.
+          g_last_641_649_ms = millis();
+
+power_supply:
+  id: pin3_output_high
+  pin:
+    number: 3
+    ignore_strapping_warning: true
+  enable_on_boot: true
+
+pi4ioe5v6408:
+  - id: pi4ioe5v6408_1
+    address: 0x43
+
+aw9523:
+  - id: aw9523_1
+    address: 0x59
+
+switch:
+  - platform: gpio
+    restore_mode: RESTORE_DEFAULT_OFF
+    name: "Relay 1"
+    id: r1
+    pin:
+      aw9523: aw9523_1
+      number: 0
+      mode:
+        output: true
+    on_state:
+      - component.update: vdu
+
+  - platform: gpio
+    restore_mode: RESTORE_DEFAULT_OFF
+    name: "Relay 2"
+    id: r2
+    pin:
+      aw9523: aw9523_1
+      number: 1
+      mode:
+        output: true
+    on_state:
+      - component.update: vdu
+
+  - platform: gpio
+    restore_mode: RESTORE_DEFAULT_OFF
+    name: "Relay 3"
+    id: r3
+    pin:
+      aw9523: aw9523_1
+      number: 2
+      mode:
+        output: true
+    on_state:
+      - component.update: vdu
+
+  - platform: gpio
+    restore_mode: RESTORE_DEFAULT_OFF
+    name: "Relay 4"
+    id: r4
+    pin:
+      aw9523: aw9523_1
+      number: 3
+      mode:
+        output: true
+    on_state:
+      - component.update: vdu
+
+  - platform: gpio
+    restore_mode: ALWAYS_ON
+    name: "LCD Backlight"
+    id: lcd_backlight
+    pin:
+      pi4ioe5v6408: pi4ioe5v6408_1
+      number: 7
+      inverted: true
+      mode:
+        output: true
+
+  - platform: gpio
+    restore_mode: ALWAYS_ON
+    id: "led_red"
+    pin:
+      pi4ioe5v6408: pi4ioe5v6408_1
+      number: 6
+      inverted: true
+      mode:
+        output: true
+
+  - platform: gpio
+    restore_mode: ALWAYS_OFF
+    id: "led_green"
+    pin:
+      pi4ioe5v6408: pi4ioe5v6408_1
+      number: 5
+      inverted: true
+      mode:
+        output: true
+
+  - platform: gpio
+    restore_mode: ALWAYS_OFF
+    id: "led_blue"
+    pin:
+      pi4ioe5v6408: pi4ioe5v6408_1
+      number: 4
+      inverted: true
+      mode:
+        output: true
+
+  # CAN Trace switch (shared between North and South)
+  - platform: template
+    name: "Enable CAN Trace"
+    id: trace_can
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    device_id: dev_can_trace
+    icon: "mdi:bug"
+
+select:
+  # v8.16: which status-probe candidate the "Request Full Status (experimental)" button sends (README "Request Full Status")
+  - platform: template
+    id: status_probe_select
+    name: "Status Probe Candidate"
+    entity_category: config
+    icon: "mdi:format-list-numbered"
+    optimistic: true
+    initial_option: "2 ZONESTATE+SYSOP refresh (Remove+Get)"
+    options:
+      - "1 ZONESTATE refresh (Remove+Get)"
+      - "2 ZONESTATE+SYSOP refresh (Remove+Get)"
+      - "3 SYSOP refresh (Remove+Get)"
+      - "4 GetProfile ZONESTATE only"
+      - "5 No-op setpoint Put zone 1"
+  - platform: template
+    id: select_led_color
+    name: "Select LED Color"
+    entity_category: config
+    initial_option: Green
+    optimistic: true
+    options:
+      - Black
+      - Red
+      - Green
+      - Yellow
+      - Blue
+      - Magenta
+      - Cyan
+      - White
+    on_value:
+      then:
+        - switch.control:
+            id: led_red
+            state: !lambda return (i & 1);
+        - switch.control:
+            id: led_green
+            state: !lambda return (i & 2);
+        - switch.control:
+            id: led_blue
+            state: !lambda return (i & 4);
+
+
+output:
+  - platform: ledc
+    pin: GPIO44
+    id: buzzer
+
+rtttl:
+  output: buzzer
+  id: buzzer_1
+binary_sensor:
+  - platform: gpio
+    id: i1
+    name: "Input 1"
+    pin:
+      aw9523: aw9523_1
+      number: 4
+      mode:
+        input: true
+    on_state:
+      then:
+        - component.update: vdu
+
+  - platform: gpio
+    id: i3
+    name: "Input 3"
+    pin:
+      aw9523: aw9523_1
+      number: 6
+      mode:
+        input: true
+    on_state:
+      then:
+        - component.update: vdu
+
+  - platform: gpio
+    id: i6
+    name: "Input 6"
+    pin:
+      aw9523: aw9523_1
+      number: 13
+      mode:
+        input: true
+    on_state:
+      then:
+        - component.update: vdu
+
+  - platform: gpio
+    id: i7
+    name: "Input 7"
+    pin:
+      aw9523: aw9523_1
+      number: 14
+      mode:
+        input: true
+    on_state:
+      then:
+        - component.update: vdu
+
+  - platform: gpio
+    id: i8
+    name: "Input 8"
+    pin:
+      aw9523: aw9523_1
+      number: 15
+      mode:
+        input: true
+    on_state:
+      then:
+        - component.update: vdu
+
+  - platform: gpio
+    name: "Button A"
+    pin:
+      pi4ioe5v6408: pi4ioe5v6408_1
+      number: 2
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    on_press:
+      - switch.turn_on: lcd_backlight
+      - globals.set:
+          id: current_display_page
+          value: '0'
+      - component.update: vdu
+      - delay: 5min
+      - switch.turn_off: lcd_backlight
+      - rtttl.play: !lambda return id(double_beep);
+
+  - platform: gpio
+    name: "Button B"
+    pin:
+      pi4ioe5v6408: pi4ioe5v6408_1
+      number: 1
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    on_press:
+      - globals.set:
+          id: current_display_page
+          value: !lambda |-
+            return (id(current_display_page) + 1) % 2;
+      - component.update: vdu
+      - rtttl.play: !lambda return id(double_beep);
+
+  - platform: gpio
+    name: "Button C"
+    pin:
+      pi4ioe5v6408: pi4ioe5v6408_1
+      number: 0
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    on_press:
+      - rtttl.play: !lambda return id(double_beep);
+
+  - platform: gpio
+    pin:
+      number: 5
+      mode: INPUT_PULLUP
+      inverted: true
+    name: "${zone_label} Leak Sensor 1"
+    id: leak_sensor_1
+    device_class: moisture
+    filters:
+      - delayed_on: 500ms
+      - delayed_off: 2s
+    icon: "mdi:water-alert"
+
+  - platform: gpio
+    pin:
+      number: 4
+      mode: INPUT_PULLUP
+      inverted: true
+    name: "${zone_label} Leak Sensor 2"
+    id: leak_sensor_2
+    device_class: moisture
+    filters:
+      - delayed_on: 500ms
+      - delayed_off: 2s
+    icon: "mdi:water-alert"
+
+  - platform: gpio
+    pin:
+      aw9523: aw9523_1
+      number: 5
+      mode: INPUT_PULLUP
+    name: "${zone_label} iWave-R Alarm"
+    id: iwave_alarm
+    device_class: problem
+    filters:
+      - delayed_on: 5s
+      - delayed_off: 10s
+
+
+  # True while any CAN frame was seen in the last ${bus_timeout_ms} ms
+  - platform: template
+    id: can_bus_ok
+    name: "CAN Bus OK"
+    device_class: connectivity
+    entity_category: diagnostic
+    device_id: dev_sc360
+
+  # v8.17: an SC360 alarm is active (see alarm_active_mode / alarm_active_window_min). The code is in "Trane Last Alarm".
+  - platform: template
+    id: trane_alarm_active
+    name: "Trane Alarm Active"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: |-
+      return trane_zone::g_alarm.active(millis(), (uint32_t) ${alarm_active_window_min} * 60000u, (strcmp("${alarm_active_mode}", "window") == 0));
+    device_id: dev_sc360
+
+  # v8.17: no complete 0x641/0x649 JSON message for stale_after_min, no message at all since boot (after
+  # stale_boot_grace_min), or the CAN bus is silent. CAN Bus OK stays the "bus alive" signal; this one is "data arrived".
+  - platform: template
+    id: trane_data_stale
+    name: "Trane Data Stale"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: |-
+      return trane_zone::data_stale(millis(), trane_zone::g_sys.bus_ok, trane_zone::g_json_have, trane_zone::g_json_last_ms,
+                                    (uint32_t) ${stale_after_min} * 60000u, (uint32_t) ${stale_boot_grace_min} * 60000u);
+    device_id: dev_sc360
+
+sensor:
+  - platform: ina226
+    shunt_resistance: 0.01
+    max_current: 8.192
+    current:
+      name: "Current"
+      entity_category: "diagnostic"
+    power:
+      name: "Power"
+      entity_category: "diagnostic"
+    bus_voltage:
+      name: "Bus Voltage"
+      entity_category: "diagnostic"
+    shunt_voltage:
+      name: "Shunt Voltage"
+      entity_category: "diagnostic"
+
+  - platform: lm75b
+    name: "Temperature"
+    update_interval: 60s
+    entity_category: "diagnostic"
+    filters:
+      - lambda: return x * (9.0/5.0) + 32.0;
+    unit_of_measurement: "°F"
+
+  # Temperature Sensors Attic/Return/Duct
+  - platform: dallas_temp
+    name: "${zone_label} Attic Temp"
+    id: ds1
+    address: ${ds1_address}
+    one_wire_id: one_wire_bus
+    update_interval: 30s
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - lambda: |-
+          if (x <= 0 || x > 120) return NAN;
+          return x * 1.8 + 32.0;
+
+  - platform: dallas_temp
+    name: "${zone_label} HVAC Return Temp"
+    id: ds2
+    address: ${ds2_address}
+    one_wire_id: one_wire_bus
+    update_interval: 30s
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - lambda: |-
+          if (x <= 0 || x > 120) return NAN;
+          return x * 1.8 + 32.0;
+
+  - platform: dallas_temp
+    name: "${zone_label} HVAC Duct Temp"
+    id: ds3
+    address: ${ds3_address}
+    one_wire_id: one_wire_bus
+    update_interval: 30s
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - lambda: |-
+          if (x <= 0 || x > 120) return NAN;
+          return x * 1.8 + 32.0;
+
+
+  # ===================== THERMOSTAT (UX360) =====================
+  # Per-zone temperature / setpoint / airflow sensors moved to stamplc-zone.yaml
+  # (same names, so the HA entities are kept).
+  - platform: template
+    name: "${zone_label} Indoor Humidity"
+    id: indoor_humidity
+    unit_of_measurement: "%"
+    device_class: humidity
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_thermostat
+
+  # Wireless remote sensors (SC360 aggregates onto 0x3D0)
+  - platform: template
+    name: "${zone_label} Remote Temp Sensor 1"
+    id: remote_sensor_1_temp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_remote_sensor_1
+
+  - platform: template
+    name: "${zone_label} Remote Temp Sensor 2"
+    id: remote_sensor_2_temp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_remote_sensor_2
+
+  # Duct static pressure (CAN 0x310)
+  - platform: template
+    name: "${zone_label} Duct Static Pressure"
+    id: duct_static_pressure
+    unit_of_measurement: "inWC"
+    device_class: pressure
+    state_class: measurement
+    accuracy_decimals: 3
+    device_id: dev_air_handler
+
+  # ===================== SC360 CONTROLLER =====================
+  # All of these are now push-only (published by the CAN handlers). The old
+  # "lambda: return id(last_x)" + update_interval re-published restored/default
+  # values every 60 s.
+  - platform: template
+    name: "${zone_label} System Demand Percent"
+    id: system_demand_pct
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    device_id: dev_sc360
+
+  - platform: template
+    name: "${zone_label} Temp Sensor 1"
+    id: temp_sensor_1
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_sc360
+
+  - platform: template
+    name: "${zone_label} Temp Sensor 2"
+    id: temp_sensor_2
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_sc360
+
+  - platform: template
+    name: "${zone_label} Temp Sensor 3"
+    id: temp_sensor_3
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_sc360
+
+  - platform: template
+    name: "${zone_label} SC360 Outdoor Temp"
+    id: sc360_outdoor_temp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_sc360
+
+    # --- SC360 outdoor widget temp (high-precision, from OdWidget on 0x649) ---
+  - platform: template
+    name: "Outdoor Widget Temp"
+    id: od_widget_temp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 2
+    device_id: dev_sc360
+
+  # --- CAN link health ------------------------------------------------------
+  - platform: template
+    name: "CAN JSON Messages"
+    id: can_json_ok
+    entity_category: diagnostic
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      return trane_zone::g_rx_649.ok_count() + trane_zone::g_rx_641.ok_count();
+    device_id: dev_sc360
+
+  - platform: template
+    name: "CAN JSON Dropped"
+    id: can_json_dropped
+    entity_category: diagnostic
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      return trane_zone::g_rx_649.dropped_count() + trane_zone::g_rx_641.dropped_count();
+    device_id: dev_sc360
+
+  - platform: template
+    name: "CAN Frames Ignored"
+    id: can_frames_ignored
+    entity_category: diagnostic
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      return trane_zone::g_rx_649.ignored_count() + trane_zone::g_rx_641.ignored_count();
+    device_id: dev_sc360
+
+  # --- v8.17: SC360 alarms and data freshness ---------------------------------
+  - platform: template
+    name: "Trane Alarm Count"
+    id: trane_alarm_count
+    icon: "mdi:alert-circle-outline"
+    entity_category: diagnostic
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      return (float) trane_zone::g_alarm.count;
+    device_id: dev_sc360
+
+  - platform: template
+    name: "Trane Last Alarm Level"
+    id: trane_last_alarm_level
+    icon: "mdi:alert-outline"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: never
+    device_id: dev_sc360
+
+  - platform: template
+    name: "Trane Data Age"
+    id: trane_data_age
+    icon: "mdi:timer-sand"
+    entity_category: diagnostic
+    unit_of_measurement: "min"
+    accuracy_decimals: 1
+    update_interval: 60s
+    lambda: |-
+      return trane_zone::data_age_min(millis(), trane_zone::g_json_have, trane_zone::g_json_last_ms);
+    device_id: dev_sc360
+
+  # ===================== AIR HANDLER =====================
+  - platform: template
+    name: "${zone_label} Supply Air Temp"
+    id: supply_air_temp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_air_handler
+
+  - platform: template
+    name: "${zone_label} Heat Exchanger Temp"
+    id: supply_air_temp2
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_air_handler
+
+  - platform: template
+    name: "${zone_label} Indoor Blower Speed"
+    id: indoor_blower
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    device_id: dev_air_handler
+
+  # ===================== HEAT PUMP =====================
+  - platform: template
+    name: "Outdoor Coil Temp"
+    id: outdoor_coil_temp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_heat_pump
+
+  - platform: template
+    name: "Outdoor Air Temp"
+    id: outdoor_air_temp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_heat_pump
+
+  - platform: template
+    name: "Discharge Temp"
+    id: discharge_temp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_heat_pump
+
+  - platform: template
+    name: "Suction Temp"
+    id: suction_temp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_heat_pump
+
+  - platform: template
+    name: "Refrigerant Pressure"
+    id: refrig_pressure
+    unit_of_measurement: "PSI"
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_heat_pump
+
+  - platform: template
+    name: "Compressor Demand"
+    id: compressor_demand
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    device_id: dev_heat_pump
+
+  - platform: template
+    name: "Compressor Frequency"
+    id: compressor_freq
+    unit_of_measurement: "Hz"
+    state_class: measurement
+    accuracy_decimals: 0
+    device_id: dev_heat_pump
+
+  # Second float from 0x386 — varies with refrigerant conditions (~35-43°F)
+  # Likely a refrigerant line temperature; identity TBD from more data
+  - platform: template
+    name: "Refrig Sensor B"
+    id: refrig_sensor_b
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    device_id: dev_heat_pump
+text_sensor:
+  # v8.15: what the CAN safe-stop code did in the PREVIOUS run (kept in RTC RAM across a software reset: shows the "OTA begin"
+  # stop of the old firmware) and in this run (boot hold / resume). The log client attaches too late to see these lines.
+  - platform: template
+    name: "CAN Safety"
+    id: can_safety_status
+    entity_category: diagnostic
+    update_interval: never
+  # v8.17c: which StampPLC config/firmware build this board runs (main device, Diagnostic section next to "CAN Safety" and
+  # "Reset Reason").
+  - platform: template
+    name: "StampPLC Config Version"
+    id: stamplc_config_version
+    entity_category: diagnostic
+    icon: "mdi:tag-outline"
+    update_interval: 1h
+    lambda: 'return std::string("${stamplc_config_version}");'
+  # v8.17d: live copy of the Trane "Config Version" (VersionDetails ConfigPropertiesVersion on 0x649, e.g. North "12.2.0").
+  # Published next to id(config_version) where VersionDetails is parsed; stays unknown until a live VersionDetails arrives
+  # (South: unknown while the SC360 sends no VersionDetails). Nothing is restored from flash.
+  - platform: template
+    name: "Trane Firmware Version"
+    id: trane_firmware_version
+    entity_category: diagnostic
+    icon: "mdi:chip"
+    update_interval: never
+  # --- v8.17: SC360 alarms (ActiveAlarms on 0x649). "Last" keeps its value after the alarm is cleared. ---
+  - platform: template
+    name: "Trane Last Alarm"
+    id: trane_last_alarm
+    icon: "mdi:alert-circle-outline"
+    update_interval: never
+    device_id: dev_sc360
+  - platform: template
+    name: "Trane Last Alarm Origin"
+    id: trane_last_alarm_origin
+    entity_category: diagnostic
+    update_interval: never
+    device_id: dev_sc360
+  # ISO 8601 UTC string of AlarmEntry.Reported (unix epoch, the UX360/SC360 clock); a float sensor cannot hold an epoch exactly
+  - platform: template
+    name: "Trane Last Alarm Time"
+    id: trane_last_alarm_time
+    device_class: timestamp
+    entity_category: diagnostic
+    update_interval: never
+    device_id: dev_sc360
+  # v8.16: result of the last "Request Full Status (experimental)" press
+  - platform: template
+    name: "Status Probe"
+    id: status_probe_text
+    entity_category: diagnostic
+    update_interval: never
+  - platform: debug
+    reset_reason:
+      name: "Reset Reason"
+      entity_category: diagnostic
+  - platform: template
+    name: "Last JSON 649"
+    id: last_json_649
+    device_id: dev_sc360
+
+  - platform: template
+    name: "Last JSON 641"
+    id: last_json_641
+    device_id: dev_sc360
+
+  # v8.1: durable record of our last transmit attempt (the boot-time send happens before the log connects).
+  - platform: template
+    name: "CAN Last TX"
+    id: can_last_tx
+    entity_category: diagnostic
+    device_id: dev_sc360
+
+  # v8.8: where the mode/setpoints on the cards come from: restored from flash or live from the bus, and how old.
+  - platform: template
+    name: "State Source"
+    id: state_source
+    icon: "mdi:database-clock"
+    entity_category: diagnostic
+    device_id: dev_sc360
+
+  # v8.8: fallback GetProfile requests sent this boot and whether each was answered.
+  - platform: template
+    name: "Fallback Requests"
+    id: fallback_status
+    icon: "mdi:send-clock"
+    entity_category: diagnostic
+    device_id: dev_sc360
+
+  # v8.10: UnitID replay experiment status (off unless unitid_replay "true")
+  - platform: template
+    name: "UnitID Replay"
+    id: unitid_replay_status
+    icon: "mdi:replay"
+    entity_category: diagnostic
+    device_id: dev_sc360
+
+  - platform: template
+    name: "Last 0x490 Frame"
+    id: last_490
+    icon: "mdi:chip"
+    device_id: dev_sc360
+
+  - platform: template
+    name: "System Mode"
+    id: system_mode
+    device_id: dev_sc360
+
+  - platform: template
+    name: "System Demand Stage"
+    id: system_demand
+    device_id: dev_sc360
+
+  - platform: template
+    name: "System Op Status D"
+    id: sys_op_status_d
+    device_id: dev_sc360
+
+  - platform: template
+    name: "System Op Status A"
+    id: sys_op_status_a
+    entity_category: diagnostic
+    device_id: dev_sc360
+
+  - platform: template
+    name: "Zone Mode"
+    id: zone_mode
+    device_id: dev_sc360
+
+  - platform: template
+    name: "HC Status"
+    id: hc_status
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Hold Text"
+    id: hold_text
+    device_id: dev_thermostat
+
+  # --- Air Handler ----------------------------------------------------------
+  - platform: template
+    name: "Indoor Unit State"
+    id: indoor_unit_state
+    device_id: dev_air_handler
+
+  - platform: template
+    name: "Supply Air Fault"
+    id: supply_air_fault
+    device_id: dev_air_handler
+
+  # CAN Trace sensors (these stay mostly generic)
+  - platform: template
+    name: "Trace 0x308 (Supply Air)"
+    id: trace_308
+    device_id: dev_can_trace
+    icon: "mdi:thermometer"
+    update_interval: never
+
+  - platform: template
+    name: "Trace 0x387 (Outdoor Coil)"
+    id: trace_387
+    device_id: dev_can_trace
+    icon: "mdi:thermometer"
+    update_interval: never
+
+  - platform: template
+    name: "Trace 0x380 (Outdoor Air)"
+    id: trace_380
+    device_id: dev_can_trace
+    icon: "mdi:thermometer"
+    update_interval: never
+
+  - platform: template
+    name: "Trace 0x383 (Discharge)"
+    id: trace_383
+    device_id: dev_can_trace
+    icon: "mdi:thermometer"
+    update_interval: never
+
+  - platform: template
+    name: "Trace 0x381 (Suction)"
+    id: trace_381
+    device_id: dev_can_trace
+    icon: "mdi:thermometer"
+    update_interval: never
+    
+  - platform: template
+    name: "Trace 0x386 (two floats)"
+    id: trace_386
+    device_id: dev_can_trace
+    icon: "mdi:thermometer"
+    update_interval: never
+
+  - platform: template
+    name: "Trace 0x38F (Refrigerant Pressure)"
+    id: trace_38f
+    device_id: dev_can_trace
+    icon: "mdi:gauge"
+    update_interval: never
+
+  - platform: template
+    name: "Trace Temp Sensors"
+    id: trace_temp_sensors
+    device_id: dev_can_trace
+    icon: "mdi:thermometer"
+    update_interval: never
+
+  - platform: template
+    name: "Trace 0x490"
+    id: trace_490
+    device_id: dev_can_trace
+    icon: "mdi:information"
+    update_interval: never
+
+  # --- Unit identification (from UnitID on 0x641) ---------------------------
+  - platform: template
+    name: "Unit Model"
+    id: unit_model
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Unit Serial"
+    id: unit_serial
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Unit Firmware"
+    id: unit_firmware
+    device_id: dev_thermostat
+
+  # --- Outdoor unit fault (from OdStatus.D on 0x649) -------------------------
+  - platform: template
+    name: "OD Fault Code"
+    id: od_fault_code
+    device_id: dev_heat_pump
+
+  # --- Air handler humidity/ventilation (from IndoorStatus on 0x649) ---------
+  - platform: template
+    name: "Hum Control"
+    id: hum_control
+    device_id: dev_air_handler
+
+  - platform: template
+    name: "Humidifier Status"
+    id: humidifier_status
+    device_id: dev_air_handler
+
+  - platform: template
+    name: "Dehumidifier Status"
+    id: dehumidifier_status
+    device_id: dev_air_handler
+
+  - platform: template
+    name: "Ventilator Status"
+    id: ventilator_status
+    device_id: dev_air_handler
+
+  # --- Thermostat config (from various 0x649 messages) ----------------------
+  - platform: template
+    name: "Schedule Enabled"
+    id: schedule_enabled
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Setpoint Source"
+    id: setpoint_source
+    device_id: dev_thermostat
+
+  # --- Zone names (from ZoneCardState on 0x649) -----------------------------
+  - platform: template
+    name: "Zone 1 Name"
+    id: zone_name_1
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Zone 2 Name"
+    id: zone_name_2
+    disabled_by_default: true
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Zone 3 Name"
+    id: zone_name_3
+    disabled_by_default: true
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Zone 4 Name"
+    id: zone_name_4
+    disabled_by_default: true
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Zone 5 Name"
+    id: zone_name_5
+    disabled_by_default: true
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Zone 6 Name"
+    id: zone_name_6
+    disabled_by_default: true
+    device_id: dev_thermostat
+
+  # --- Firmware versions (from VersionDetails on 0x649) ---------------------
+  - platform: template
+    name: "Config Version"
+    id: config_version
+    device_id: dev_sc360
+
+  - platform: template
+    name: "Alarm DB Version"
+    id: alarm_db_version
+    device_id: dev_sc360
+
+  - platform: template
+    name: "System Op Status F"
+    id: sys_op_status_f
+    device_id: dev_sc360
+
+  - platform: template
+    name: "HVAC Action Reason"
+    id: hvac_action_reason
+    entity_category: diagnostic
+    icon: "mdi:information-outline"
+    device_id: dev_sc360
+
+
+one_wire:
+  - platform: gpio
+    pin: GPIO1
+    id: one_wire_bus
+
+canbus:
+  - platform: esp32_can
+    id: hvac_can
+    tx_pin: GPIO${can_tx_gpio}
+    rx_pin: GPIO${can_rx_gpio}
+    bit_rate: 50kbps
+    can_id: 1
+    mode: ${can_mode}
+    # Default TWAI queues are small; the 0x649 handler does a lot of work per
+    # message and frames were being lost (proof: "Bedroo3", {"GetPr"ODSETTING).
+    rx_queue_len: 64
+    tx_queue_len: 32
+    # v8.11: the default (50) per loop pass logged "Reached max_frames_per_loop=50, deferring" during the UX360 reboot flurry;
+    # match the RX queue length so one pass can drain a full queue (nothing was dropped: CAN JSON Dropped stayed 0).
+    max_frames_per_loop: 64
+
+    on_frame:
+
+      # -----------------------------------------------------------------------
+      # 0x649 — system broadcast JSON
+      # -----------------------------------------------------------------------
+      - can_id: 0x649
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              using namespace trane_zone;
+              std::string j;
+              g_last_641_649_ms = millis();
+              if (g_first_json_rx_ms == 0) g_first_json_rx_ms = millis();  // v8.2
+              // ---- v6 raw-frame diagnostic (observation only; does not change parsing) ----
+              // Logs: the first 200 frames of any kind; after that EVERY header (0xC?), final (bit 7)
+              // and orphan frame (no message in progress) - these show the framing - up to 3000 lines,
+              // then at most 1 line per second. Plain middle frames after the first 200 are not logged.
+              if (${can_raw_log}) {
+                static uint32_t raw_n = 0, raw_lines = 0, raw_last_ms = 0, raw_suppressed = 0;
+                raw_n++;
+                const uint32_t now = millis();
+                const uint8_t b0 = x.empty() ? 0 : x[0];
+                const bool active = g_rx_649.in_progress();
+                // v7 labels: only 0xC2 is a header; other 0xC? zero-filled frames are end markers.
+                const char *kind = b0 == 0xC2 ? "HDR" : (b0 & 0xF0) == 0xC0 ? "ENDMARK"
+                                                        : (b0 & 0x80) ? (active ? "FIN" : "ENDMARK")
+                                                                      : (active ? "mid" : "mid-ORPHAN");
+                const bool structural = kind[0] != 'm' || !active;
+                const bool sensitive = active && CanJsonReassembler::looks_sensitive(g_rx_649.partial());
+                bool log_it = false;
+                // v8: also log EVERY frame in the 2 s after one of our transmits (the reply window) and any frame
+                // whose byte 0 is not a counter/header/final pattern (e.g. 0x21 ack headers).
+                const bool reply_window = g_last_tx_ms != 0 && (now - g_last_tx_ms) < 2000;
+                if (raw_n <= 200) log_it = true;
+                else if (reply_window) log_it = true;
+                else if (b0 == 0x21 || b0 == 0x11) log_it = true;
+                else if (structural && raw_lines < 3000) log_it = true;
+                else if (now - raw_last_ms >= 1000) log_it = true;
+                if (log_it && sensitive && kind[0] != 'H' && !reply_window) { raw_suppressed++; log_it = false; }
+                if (log_it) {
+                  raw_last_ms = now;
+                  raw_lines++;
+                  char hex[3 * 8 + 1] = {0};
+                  for (size_t i = 0; i < x.size() && i < 8; i++)
+                    snprintf(hex + 3 * i, 4, "%02X ", x[i]);
+                  ESP_LOGI("trane_raw", "649 #%u %-10s dlc=%u %s(cert frames suppressed: %u)", (unsigned) raw_n, kind,
+                           (unsigned) x.size(), hex, (unsigned) raw_suppressed);
+                }
+              }
+              if (!g_rx_649.feed(x, j, ${can_strict_sequence})) return;
+              note_json_complete(millis());  // v8.17: data freshness
+              if (${can_raw_log}) {
+                char head[61];
+                size_t k = 0;
+                for (size_t i = 0; i < j.size() && k < 60; i++) {
+                  const char ch = j[i];
+                  head[k++] = (ch >= 0x20 && ch < 0x7F) ? ch : '?';  // prefix byte shows as '?'
+                }
+                head[k] = 0;
+                ESP_LOGI("trane_raw", "649 msg ok#%u len=%u first byte=0x%02X: %s", (unsigned) g_rx_649.ok_count(),
+                         (unsigned) j.size(), j.empty() ? 0 : (uint8_t) j[0],
+                         CanJsonReassembler::looks_sensitive(j) ? "[certificate/secret-like content not logged]" : head);
+              }
+              g_sys.last_json_ms = millis();
+              id(last_json_649).publish_state(j);
+              if (trane_zone::g_probe.active) {  // v8.16: status probe watch window
+                trane_zone::probe_note_649(trane_zone::g_probe, j);
+                ESP_LOGW("trane_probe", "probe reply window +%.1f s: 0x649 %s (%u bytes)",
+                         (millis() - trane_zone::g_probe.sent_ms) / 1000.0f, trane_zone::json_top_key(j).c_str(),
+                         (unsigned) j.size());
+              }
+              ESP_LOGD("can649", "JSON: %s", j.c_str());
+
+              size_t s, e;
+              std::string v;
+
+              // ========== Per-zone data: SpOverride (setpoint changes) and ZoneStatus ==========
+              // Every lookup is bounded to that zone's own {...} object, so zone 2-6
+              // values can no longer leak into zone 1 (or vice versa).
+              for (const char *sec : {"SpOverride", "ZoneStatus"}) {
+                if (!jsection(j, sec, s, e)) continue;
+                junwrap(j, s, e);
+                const bool is_status = (sec[0] == 'Z');
+                if (sec[0] == 'S') {  // v8.10: shared setpoint parser (host-tested); ZoneStatus setpoints handled below as before
+                  std::string src;
+                  if (parse_zone_setpoints(j, millis(), &src) && !src.empty()) id(setpoint_source).publish_state(src);
+                }
+                for (int z = 1; z <= 6; z++) {
+                  char key[2] = {(char) ('0' + z), 0};
+                  size_t zs, ze;
+                  if (!jsection(j, key, s, e + 1, zs, ze)) continue;
+                  auto &zd = g_zone[z];
+                  if (is_status) {
+                    float h = jnum(j, zs, ze, "Hsp");
+                    float c = jnum(j, zs, ze, "Csp");
+                    if (h > 30 && h < 100) { zd.hsp_f = h; zd.setpoint_ms = millis(); note_live_update(millis()); }
+                    if (c > 30 && c < 100) { zd.csp_f = c; zd.setpoint_ms = millis(); note_live_update(millis()); }
+                  }
+                  if (!is_status) continue;
+                  // v8.5: HcStatus is per zone (the global "HC Status" below only ever saw the first one in the message)
+                  if (jstr(j, zs, ze, "HcStatus", v)) zd.hc_status = v;
+                  ESP_LOGD("can649", "ZoneStatus.%d: %s", z, j.substr(zs, ze - zs + 1).c_str());
+                  // Zone 1 room temperature comes from 0x490 (UX360 sensor, proven);
+                  // zones 2-6 from ZoneStatus.N.H.
+                  if (z >= 2) { float t = jnum(j, zs, ze, "H"); if (t > 32 && t < 110) zd.temp_f = t; }
+                  float a = jnum(j, zs, ze, "E");
+                  if (a >= 0 && a <= 100) zd.airflow = a;
+                  if (jstr(j, zs, ze, "F", v)) zd.state = v;
+                  if (jstr(j, zs, ze, "G", v)) {
+                    float g = jnum(j, zs, ze, "G");
+                    if (!std::isnan(g)) zd.demand = g;
+                    else ESP_LOGD("can649", "Zone %d demand (G) not numeric: '%s'", z, v.c_str());
+                  }
+                }
+              }
+
+              // ========================= SystemOpStatus ============================
+              if (jsection(j, "SystemOpStatus", s, e)) {
+                junwrap(j, s, e);
+                if (jstr(j, s, e, "B", v)) {
+                  std::string mode;
+                  bool known = true;
+                  climate::ClimateMode cm = climate::CLIMATE_MODE_OFF;
+                  // v8.16c: an unknown/empty B code must not be published as-is (it looks like a mode): show "unknown (code X)" and keep the last known mode.
+                  if (v == "${mode_code_heat}")      { mode = "heat"; cm = climate::CLIMATE_MODE_HEAT; }
+                  else if (v == "${mode_code_cool}") { mode = "cool"; cm = climate::CLIMATE_MODE_COOL; }
+                  else if (v == "${mode_code_off}")  { mode = "off";  cm = climate::CLIMATE_MODE_OFF; }
+                  else if (!v.empty() && v == "${mode_code_heat_cool}") { mode = "heat_cool"; cm = climate::CLIMATE_MODE_HEAT_COOL; }
+                  else { known = false; mode = sysop_mode_text(v); ESP_LOGW("can649", "Unknown SystemOpStatus.B mode code '%s' - system mode unchanged", v.c_str()); }
+                  id(system_mode).publish_state(mode);
+                  if (known) { g_sys.mode = cm; g_sys.mode_known = true; note_sys_mode_live(code_from_mode(cm), millis()); }
+                }
+                if (jstr(j, s, e, "C", v)) id(system_demand).publish_state(v);
+                if (jstr(j, s, e, "D", v)) {
+                  id(sys_op_status_d).publish_state(v);
+                  float d = jnum(j, s, e, "D");
+                  if (d >= 0) id(system_demand_pct).publish_state(d);
+                }
+                // v7: SystemOpStatus.E is NOT an outdoor temperature. v5/v6 logs: E (44/45/46.00) moves in
+                // exact step with the 0x490 humidity byte (6 of 6 and 2 of 2 flips), so it is humidity.
+                // It is no longer published as "${zone_label} SC360 Outdoor Temp" (that entity stays
+                // unknown; the real outdoor temp is the 0x380 "Outdoor Air Temp").
+                if (jstr(j, s, e, "F", v)) id(sys_op_status_f).publish_state(v);
+                // v8.5/v8.16c: SystemOpStatus.A is the SYSTEM ACTIVITY, NOT the mode (the mode is B: A heat, B cool, C off):
+                // A = running (heating call, "HP Stage 1"), D = idle / standby (C "--"), E = short end-of-cycle phase (~2 s) after the last
+                // zone stopped calling, C = system off, I = startup after a UX360 reboot
+                if (jstr(j, s, e, "A", v)) id(sys_op_status_a).publish_state(v);
+              }
+
+              // ===== HoldText / HcStatus (containing section unknown -> searched anywhere, as before)
+              if (jstr_any(j, "HoldText", v)) id(hold_text).publish_state(v);
+              if (jstr_any(j, "HcStatus", v)) id(hc_status).publish_state(v);
+
+              // ============================ OdStatus ===============================
+              {
+                float cd = jnum(j, 0, j.size(), "CompDemandPercent");
+                if (cd >= 0 && cd <= 100) id(compressor_demand).publish_state(cd);
+              }
+              if (jsection(j, "OdStatus", s, e)) {
+                junwrap(j, s, e);
+                // publish 0 Hz too (old code kept the last non-zero value forever)
+                float hz = jnum(j, s, e, "B");
+                if (hz >= 0 && hz < 200) id(compressor_freq).publish_state(hz);
+                if (jstr(j, s, e, "D", v)) id(od_fault_code).publish_state(v);
+              }
+
+              // ======================== IndoorStatus ==================================
+              if (jsection(j, "IndoorStatus", s, e)) {
+                junwrap(j, s, e);
+                if (jstr(j, s, e, "E", v) && !v.empty()) {
+                  float b = jnum(j, s, e, "E");
+                  if (b >= 0 && b <= 100) id(indoor_blower).publish_state(b);   // 0 is now published
+                  else if (std::isnan(b)) id(supply_air_fault).publish_state(v); // non-numeric = fault text
+                }
+                if (jstr(j, s, e, "D", v)) id(indoor_unit_state).publish_state(v);
+                if (jstr(j, s, e, "HumControl", v)) id(hum_control).publish_state(v);
+                if (jstr(j, s, e, "HumidifierStatus", v)) id(humidifier_status).publish_state(v);
+                if (jstr(j, s, e, "DehumidifierStatus", v)) id(dehumidifier_status).publish_state(v);
+                if (jstr(j, s, e, "VentilatorStatus", v)) id(ventilator_status).publish_state(v);
+              }
+
+              // ============================= ZoneSettings ================================
+              // v8.6: ZoneMode is per zone. North v12 log 14:37:47: the wall unit's "OFF" for the North zone is
+              // {"ZoneSettings":{"Put":{"1":{"ZoneMode":"0"}}}} and the SC360 answers {"ZoneSettings":{"Update":
+              // {"1":{"ZoneMode":"0"}}}}; the system mode (SystemOpStatus.B) does NOT change. 0 = zone off, 2 = on.
+              {
+                // v8.8: shared parser (trane_json.h, host-tested); marks the zone mode as LIVE (overrides a restored one)
+                std::string zm1;
+                const bool zs_any = parse_zone_settings(j, millis(), &zm1);
+                if (zs_any && !zm1.empty()) id(zone_mode).publish_state(zm1);  // legacy entity = zone 1
+                // v8.11: the first ZoneSettings burst of a thermostat session re-arms ONE SYSOP read try if the budget is used up
+                if (zs_any)
+                  id(getprofile_tries) = getprofile_rearm(id(getprofile_tries), ${getprofile_max_retries}, g_pr.sys_mode_live, false, true, g_gp_rearm);
+              }
+
+              // ===== v8.17: alarm tracker (Trane Last Alarm / Alarm Count / Alarm Active); parser is host-tested =====
+              {
+                AlarmMsg am;
+                if (parse_active_alarms(j, am) && g_alarm.on_message(am, millis())) {
+                  if (g_alarm.any) {
+                    id(trane_last_alarm).publish_state(g_alarm.last_text);
+                    id(trane_last_alarm_origin).publish_state(g_alarm.last_origin);
+                    id(trane_last_alarm_level).publish_state(g_alarm.last_level >= 0 ? (float) g_alarm.last_level : NAN);
+                    id(trane_last_alarm_time).publish_state(iso_utc_from_epoch(g_alarm.last_reported));
+                  }
+                  id(trane_alarm_count).publish_state((float) g_alarm.count);
+                  id(trane_alarm_active).publish_state(
+                      g_alarm.active(millis(), (uint32_t) ${alarm_active_window_min} * 60000u, (strcmp("${alarm_active_mode}", "window") == 0)));
+                  ESP_LOGI("trane_alarm", "ActiveAlarms: %s%s count=%u open=%u (origin %s, reported %u)",
+                           am.deleted ? "cleared " : (am.empty_update ? "none active " : "alarm "), g_alarm.last_text.c_str(),
+                           (unsigned) g_alarm.count, (unsigned) g_alarm.open_keys.size(), g_alarm.last_origin.c_str(),
+                           (unsigned) g_alarm.last_reported);
+                }
+              }
+
+              // ============ PresetSettings (Home/Away/Sleep Hsp/Csp) -> climate presets ============
+              if (jsection(j, "PresetSettings", s, e)) {
+                const char *const pkeys[3] = {"Home", "Away", "Sleep"};
+                const climate::ClimatePreset pvals[3] = {climate::CLIMATE_PRESET_HOME, climate::CLIMATE_PRESET_AWAY,
+                                                         climate::CLIMATE_PRESET_SLEEP};
+                for (int i = 0; i < 3; i++) {
+                  size_t ps_s, ps_e;
+                  if (!jsection(j, pkeys[i], s, e + 1, ps_s, ps_e)) continue;
+                  float h = jnum(j, ps_s, ps_e, "Hsp"), c = jnum(j, ps_s, ps_e, "Csp");
+                  if (h > 30 && h < 100) g_sys.preset_hsp[pvals[i]] = h;
+                  if (c > 30 && c < 100) g_sys.preset_csp[pvals[i]] = c;
+                }
+              }
+
+              // ================= ZoneCardState (zone names) =================
+              if (jsection(j, "ZoneCardState", s, e)) {
+                text_sensor::TextSensor *names[7] = {nullptr, id(zone_name_1), id(zone_name_2), id(zone_name_3),
+                                                     id(zone_name_4), id(zone_name_5), id(zone_name_6)};
+                for (int z = 1; z <= 6; z++) {
+                  char key[2] = {(char) ('0' + z), 0};
+                  size_t zs, ze;
+                  if (jsection(j, key, s, e + 1, zs, ze) && jstr(j, zs, ze, "B", v) && !v.empty())
+                    names[z]->publish_state(v);
+                }
+              }
+
+              // =============================== VersionDetails ======================================
+              if (jsection(j, "VersionDetails", s, e)) {
+                if (jstr(j, s, e, "ConfigPropertiesVersion", v)) {
+                  id(config_version).publish_state(v);
+                  id(trane_firmware_version).publish_state(v);  // v8.17d: same value on the main device
+                }
+                if (jstr(j, s, e, "AlarmDetailsVersion", v)) id(alarm_db_version).publish_state(v);
+              }
+              // =================== OdWidget (high-precision outdoor temp) =========================
+              if (jsection(j, "OdWidget", s, e)) {
+                float t = jnum(j, s, e, "A");
+                if (t > -40 && t < 130) id(od_widget_temp).publish_state(t);
+              }
+              // ========================= ScheduleSettings ========================================
+              if (jsection(j, "ScheduleSettings", s, e) && jstr(j, s, e, "WeeklySchEnable", v))
+                id(schedule_enabled).publish_state(v);
+
+      # -----------------------------------------------------------------------
+      # 0x641 — command/response JSON
+      # -----------------------------------------------------------------------
+      - can_id: 0x641
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              using namespace trane_zone;
+              std::string j;
+              g_last_641_649_ms = millis();
+              if (g_first_json_rx_ms == 0) g_first_json_rx_ms = millis();  // v8.2
+              // v8 raw diagnostic for 0x641 (request/response channel): EVERY frame (v7 rate-limited it and so lost
+              // the middle/final frames of the other nodes' GetProfile requests), capped at 2500 lines, then 1 per 100 ms.
+              if (${can_raw_log}) {
+                static uint32_t r641_n = 0, r641_last_ms = 0;
+                r641_n++;
+                const uint32_t now = millis();
+                if (r641_n <= 2500 || now - r641_last_ms >= 100) {
+                  r641_last_ms = now;
+                  char hex[3 * 8 + 1] = {0};
+                  for (size_t i = 0; i < x.size() && i < 8; i++)
+                    snprintf(hex + 3 * i, 4, "%02X ", x[i]);
+                  ESP_LOGI("trane_raw", "641 #%u dlc=%u %s", (unsigned) r641_n, (unsigned) x.size(), hex);
+                }
+              }
+              if (!g_rx_641.feed(x, j, ${can_strict_sequence})) return;
+              note_json_complete(millis());  // v8.17: data freshness
+              id(last_json_641).publish_state(j);
+              ESP_LOGD("can641", "JSON: %s", j.c_str());
+              size_t s, e;
+              std::string v;
+              // SpOverride from another node (the UX360 itself). Our own TX frames
+              // are not received back by the ESP32.
+              parse_zone_setpoints(j, millis());  // v8.10: shared, host-tested (UX360 SpOverride Put); marks the setpoints LIVE
+              // v8.7: the UX360 wall unit's own per-zone mode change {"ZoneSettings":{"Put":{"1":{"ZoneMode":"0"}}}}
+              // arrives on 0x641. The SC360 normally echoes it on 0x649 ~0.4 s later, but parse it here too so the
+              // zone card follows the wall unit even if that echo is missed.
+              parse_zone_settings(j, millis());  // v8.8: shared, host-tested parser; marks the zone mode LIVE
+              // UnitID (model, serial, firmware — sent by UX360 on startup)
+              size_t uid = j.find("\"UnitID\"");
+              if (uid != std::string::npos) {
+                g_unitid_seen = true;  // v8.10
+                g_unitid_ms = millis();  // v8.16a
+                // v8.11: the thermostat started a new session -> fresh SYSOP read budget (read-only GetProfile retries)
+                id(getprofile_tries) = getprofile_rearm(id(getprofile_tries), ${getprofile_max_retries}, g_pr.sys_mode_live, true, false, g_gp_rearm);
+                if (!jsection(j, "UnitID", s, e)) { s = uid; e = j.size() - 1; }  // not an object: search the rest
+                if (jstr(j, s, e, "ModelNumber", v)) id(unit_model).publish_state(v);
+                if (jstr(j, s, e, "SerialNumber", v)) id(unit_serial).publish_state(v);
+                if (jstr(j, s, e, "BuildInfo", v)) id(unit_firmware).publish_state(v);
+              }
+
+      # -----------------------------------------------------------------------
+      # Float frames
+      # -----------------------------------------------------------------------
+      - can_id: 0x308
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 8) return;
+              float t1, t2;
+              memcpy(&t1, &x[0], 4);
+              memcpy(&t2, &x[4], 4);
+
+              if (t1 > -20 && t1 < 200) id(supply_air_temp).publish_state(t1);
+              if (t2 > -20 && t2 < 200) id(supply_air_temp2).publish_state(t2);
+
+      # Duct static pressure — 0x310 bytes 0-3 = float inWC
+      - can_id: 0x310
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 4) return;
+              float p;
+              memcpy(&p, &x[0], 4);
+              if (p >= 0 && p < 5.0f)
+                id(duct_static_pressure).publish_state(p);
+
+      # Wireless remote sensors — 0x3D0
+      # slot 2 (bytes 4-7) = sensor 1, slot 1 (bytes 0-3) = sensor 2 (°C)
+      # unpaired/empty slot reads 0.0
+      - can_id: 0x3D0
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 8) return;
+              float t2, t1;
+              memcpy(&t2, &x[0], 4);
+              memcpy(&t1, &x[4], 4);
+              if (t1 > 0.5f && t1 < 60.0f)
+                id(remote_sensor_1_temp).publish_state(t1 * 9.0f/5.0f + 32.0f);
+              if (t2 > 0.5f && t2 < 60.0f)
+                id(remote_sensor_2_temp).publish_state(t2 * 9.0f/5.0f + 32.0f);
+
+      - can_id: 0x387
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 4) return;
+              float t;
+              memcpy(&t, &x[0], 4);
+              if (t > -40 && t < 130) id(outdoor_coil_temp).publish_state(t);
+
+      - can_id: 0x380
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 8) return;
+              float t1, t2;
+              memcpy(&t1, &x[0], 4);
+              memcpy(&t2, &x[4], 4);
+              ESP_LOGD("can380", "0x380: %.1f / %.1f", t1, t2);
+              if (t2 > -40 && t2 < 130) id(outdoor_air_temp).publish_state(t2);
+
+      - can_id: 0x383
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 4) return;
+              float t;
+              memcpy(&t, &x[0], 4);
+              if (t > 0 && t < 400) id(discharge_temp).publish_state(t);
+
+      - can_id: 0x381
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 4) return;
+              float t;
+              memcpy(&t, &x[0], 4);
+              if (t > -40 && t < 200) id(suction_temp).publish_state(t);
+
+      - can_id: 0x38F
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 4) return;
+              float v;
+              memcpy(&v, &x[0], 4);
+              if (v > 0 && v < 1000) id(refrig_pressure).publish_state(v);
+
+      - can_id: 0x410
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 4) return;
+              float t;
+              memcpy(&t, &x[0], 4);
+              if (t > -20 && t < 150) id(temp_sensor_1).publish_state(t);
+
+      - can_id: 0x430
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 4) return;
+              float t;
+              memcpy(&t, &x[0], 4);
+              if (t > -20 && t < 150) id(temp_sensor_2).publish_state(t);
+
+      - can_id: 0x450
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 4) return;
+              float t;
+              memcpy(&t, &x[0], 4);
+              if (t > -20 && t < 150) id(temp_sensor_3).publish_state(t);
+
+
+      # 0x490 - UX360 room temperature (float LE, bytes 0-3, °F) + humidity (byte 4, %)
+      - can_id: 0x490
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 5) return;
+              char raw[32];
+              snprintf(raw, sizeof(raw), "%02X %02X %02X %02X %02X", x[0], x[1], x[2], x[3], x[4]);
+              if (id(last_490).state != raw) {
+                id(last_490).publish_state(raw);
+                ESP_LOGI("can490", "Changed → Raw: %s", raw);
+              }
+              float temp_f;
+              memcpy(&temp_f, &x[0], 4);
+              if (temp_f > 40 && temp_f < 110) trane_zone::g_zone[1].temp_f = temp_f;
+              float humidity = (float) x[4];
+              if (humidity > 10 && humidity <= 100) {
+                trane_zone::g_sys.humidity = humidity;
+                if (id(indoor_humidity).state != humidity) id(indoor_humidity).publish_state(humidity);
+              }
+              // NOTE: the old "0x490 Status" decode switched on x[4], which is the
+              // humidity byte (0x2A = 42 %), so it was meaningless and was removed.
+
+      # 0x386 — two floats; float 1 = constant 50°F (unknown), float 2 = varies with refrigerant
+      - can_id: 0x386
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              if (x.size() < 8) return;
+              float v1, v2;
+              memcpy(&v1, &x[0], 4);
+              memcpy(&v2, &x[4], 4);
+              ESP_LOGD("can386", "0x386: %.2f / %.2f", v1, v2);
+              if (v2 > -40 && v2 < 130) id(refrig_sensor_b).publish_state(v2);
+
+      # 0x5C9 / 0x5C1 — unknown; logging raw bytes for analysis
+      - can_id: 0x5C9
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              char buf[40]; int pos = 0;
+              for (int i = 0; i < (int)x.size() && pos < 36; i++)
+                pos += snprintf(buf+pos, sizeof(buf)-pos, "%02X ", x[i]);
+              ESP_LOGD("can5c9", "0x5C9: %s", buf);
+
+      - can_id: 0x5C1
+        can_id_mask: 0x7FF
+        then:
+          - lambda: |-
+              char buf[40]; int pos = 0;
+              for (int i = 0; i < (int)x.size() && pos < 36; i++)
+                pos += snprintf(buf+pos, sizeof(buf)-pos, "%02X ", x[i]);
+              ESP_LOGD("can5c1", "0x5C1: %s", buf);
+
+
+      # -----------------------------------------------------------------------
+      # Catchall — every frame lands here too: used as the "bus alive" heartbeat
+      # -----------------------------------------------------------------------
+      - can_id: 0x000
+        can_id_mask: 0x000
+        then:
+          - lambda: |-
+              trane_zone::g_sys.last_rx_ms = millis();
+              switch (can_id) {
+                case 0x649: case 0x641:
+                case 0x283: case 0x308: case 0x310: case 0x3D0: case 0x387: case 0x383:
+                case 0x381: case 0x38F: case 0x410: case 0x430:
+                case 0x450: case 0x490: case 0x386: case 0x380:
+                case 0x5C9: case 0x5C1:
+                  return;
+              }
+              char buf[80];
+              int pos = snprintf(buf, sizeof(buf), "ID:%03X ", (unsigned) can_id);
+              for (int i = 0; i < (int)x.size() && pos < 72; i++)
+                pos += snprintf(buf+pos, sizeof(buf)-pos, "%02X ", x[i]);
+              ESP_LOGV("canbus", "%s", buf);
+
+
+color:
+  - id: orange
+    hex: fff099
+  - id: grey
+    hex: 3A3B3C
+  - id: blue
+    hex: 9fcff9
+  - id: green
+    hex: 51af73
+  - id: red
+    hex: db6676
+  - id: purple
+    hex: af69e3
+
+font:
+  - file: "gfonts://Roboto"
+    id: font1
+    size: 15
+  - file: "gfonts://Material+Symbols+Outlined"
+    id: wifi_icons
+    size: 18
+    glyphs: [
+      "\uef10",
+      "\uef13"
+    ]
+
+display:
+  - platform: ili9xxx
+    id: vdu
+    model: ST7789V
+    rotation: 90
+    dimensions:
+      width: 135
+      height: 240
+      offset_width: 52
+      offset_height: 40
+    dc_pin: GPIO06
+    cs_pin: GPIO12
+    invert_colors: true
+    color_order: bgr
+    update_interval: never
+
+    lambda: |-
+      auto w = it.get_width();
+
+      if (id(current_display_page) == 0) {
+        // === PAGE 0: Main sensors ===
+        if (id(rx8130_time).now().is_valid()) {
+          it.strftime(8, 5, id(font1), Color(orange), "%a %d %b %I:%M %p", id(rx8130_time).now());
+        }
+
+        // WiFi icon - dynamic right edge
+        if (id(wifi_1).is_connected()) {
+          it.print(w - 25, 5, id(wifi_icons), id(green), "\uef10");
+        } else {
+          it.print(w - 25, 5, id(wifi_icons), id(red), "\uef13");
+        }
+
+        // Three columns - dynamic positioning
+        int col1 = w * 0.10;   // ~24px
+        int col2 = w * 0.40;   // ~96px
+        int col3 = w * 0.70;   // ~168px
+
+        it.print(col1, 32, id(font1), Color(orange), "Attic");
+        it.print(col2, 32, id(font1), Color(orange), "Return");
+        it.print(col3, 32, id(font1), Color(orange), "Duct");
+
+        it.printf(col1, 52, id(font1), "%.0f°F", id(ds1).state);
+        it.printf(col2, 52, id(font1), "%.0f°F", id(ds2).state);
+        it.printf(col3, 52, id(font1), "%.0f°F", id(ds3).state);
+
+        it.print(col1, 82, id(font1), Color(orange), "Leak1");
+        it.print(col2, 82, id(font1), Color(orange), "Leak2");
+        it.print(col3, 82, id(font1), Color(orange), "iWave");
+
+        it.printf(col1, 102, id(font1), "%s", id(leak_sensor_1).state ? "WET" : "Dry");
+        it.printf(col2, 102, id(font1), "%s", id(leak_sensor_2).state ? "WET" : "Dry");
+        it.printf(col3, 102, id(font1), "%s", id(iwave_alarm).state ? "FAULT" : "Clear");
+
+      } else {
+        // === PAGE 1: Air Handler + Heat Pump ===
+        int left  = w * 0.06;   // ~14px
+        int right = w * 0.52;   // ~125px
+
+        it.print(left,  5, id(font1), Color(orange), "Air Handler");
+        it.print(right, 5, id(font1), Color(orange), "Heat Pump");
+
+        it.printf(left,  25, id(font1), "Supply: %.0f°F", id(supply_air_temp).state);
+        it.printf(left,  43, id(font1), "HX: %.0f°F",     id(supply_air_temp2).state);
+        // v8.17f: Zone 1 temperature (North / South), in °F; NAN before the first reading or when the CAN bus is down.
+        const float indoor = id(zone1_temp).state;
+        if (id(zone1_temp).has_state() && std::isfinite(indoor))
+          it.printf(left,  61, id(font1), "Indoor: %.0f°F", indoor);
+        else
+          it.print(left,  61, id(font1), "Indoor: --");
+        it.printf(left,  79, id(font1), "Blower: %.0f%%",  id(indoor_blower).state);
+
+        it.printf(right, 25, id(font1), "Out Coil: %.0f°F", id(outdoor_coil_temp).state);
+        it.printf(right, 43, id(font1), "Out Air: %.0f°F",  id(outdoor_air_temp).state);
+        it.printf(right, 61, id(font1), "Disch: %.0f°F",    id(discharge_temp).state);
+        it.printf(right, 79, id(font1), "Suction: %.0f°F",  id(suction_temp).state);
+        it.printf(right, 97, id(font1), "Press: %.0f PSI",  id(refrig_pressure).state);
+      }
+
+
+# ---------------------------------------------------------------------------
+# Bus watchdog + system HVAC action (feeds every zone climate)
+# ---------------------------------------------------------------------------
+interval:
+  # v8.4 boot request (no on_boot trigger at all any more): send the GetProfile read request once the thermostat's first 0x641/0x649 frame is boot_quiet_s old
+  # (its own boot burst takes ~6 s), or at boot_wait_max_s of uptime if nothing was received.  1 s granularity.
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              using namespace trane_zone;
+              return boot_req_step(millis(), g_boot_req_sent, g_first_json_rx_ms, ${boot_quiet_s} * 1000u,
+                                   ${boot_wait_max_s} * 1000u);
+          then:
+            - lambda: |-
+                trane_zone::g_boot_req_sent = true;
+                trane_zone::g_boot_req_sent_ms = millis();
+            - script.execute:
+                id: can_transmit_json
+                payload: '{"GetProfile":"SYSOP"}'
+  - interval: 2s
+    then:
+      - lambda: |-
+          using namespace trane_zone;
+          const bool ok = bus_fresh(g_sys.last_rx_ms, ${bus_timeout_ms});
+          if (ok != g_sys.bus_ok) {
+            g_sys.bus_ok = ok;
+            id(can_bus_ok).publish_state(ok);
+            if (!ok) {
+              ESP_LOGW("trane", "No CAN traffic for %u ms - marking HVAC data unknown", (unsigned) ${bus_timeout_ms});
+              g_sys.mode_known = false;
+              g_pr.sys_mode_live = false;  // v8.8: the last value is kept as "last known" (see sync_sys_mode_from_state), not live
+              for (auto *s : {id(compressor_demand), id(compressor_freq), id(indoor_blower), id(indoor_humidity),
+                              id(system_demand_pct)})
+                s->publish_state(NAN);
+            }
+          }
+
+          sync_sys_mode_from_state();  // v8.8: restored / last-known mode when no live one (bus up or down)
+
+          // v8.9: no system mode of any kind -> infer one from evidence for zones that are explicitly on (see infer_system_mode)
+          if (!g_sys.mode_known && ${infer_system_mode} && ok) {
+            ModeEvidence ev;
+            ev.stage = id(system_demand).state;
+            for (int zi = 1; zi <= 6; zi++)
+              if (g_zone[zi].hc_status == "3" || g_zone[zi].hc_status == "6") ev.hc_heating = true;
+            ev.outdoor_f = id(outdoor_air_temp).state;
+            std::string basis;
+            const int im = infer_system_mode(ev, ${infer_heat_below_f}, basis);
+            if (im != g_pr.inferred_mode || basis != g_pr.mode_basis) {
+              if (im >= 0) ESP_LOGI("trane_state", "System mode unknown: inferring %s from %s (until SystemOpStatus.B arrives)",
+                                    im == ZMODE_HEAT ? "HEAT" : "COOL", basis.c_str());
+              g_pr.inferred_mode = im;
+              g_pr.mode_basis = basis;
+            }
+          } else if (g_pr.inferred_mode != -1) {
+            g_pr.inferred_mode = -1;
+            g_pr.mode_basis.clear();
+          }
+
+          // ---------------- HVAC action -----------------------------------------
+          // Evidence (HA, 12/8 4:12-4:30 PM CST): "System Demand Stage" (SystemOpStatus.C) is
+          // "--" when idle and "HP Stage 1" while the compressor runs; the compressor
+          // sensors agree. "Indoor Blower Speed" is 39-45 % even when everything is
+          // idle, so it can NOT be used to detect a running blower; IndoorStatus.D
+          // ("Indoor Unit State") is "B" while the blower is on, "A" when it is off
+          // (this is the signal the old trane_hvac used, ported here).
+          // Stage strings documented in the old component: "HP Stage 1/2", "HP1+ID1",
+          // "HP1+ID2", "HP2+ID1", "HP2+ID2", "ID Stage 1/2" (anything with "Cool" = cooling).
+          climate::ClimateAction a = climate::CLIMATE_ACTION_IDLE;
+          const char *why = "idle";
+          const float comp = id(compressor_demand).state;
+          const std::string &stage = id(system_demand).state;
+          const bool staged = !stage.empty() && stage != "--";
+          const bool blower_on = id(indoor_unit_state).state == "B";
+          if (!ok) {
+            why = "bus offline";
+          } else if (!g_sys.mode_known) {
+            why = "mode unknown";
+          } else if (g_sys.mode == climate::CLIMATE_MODE_OFF) {
+            a = climate::CLIMATE_ACTION_OFF; why = "system off";
+          } else if (comp > 0 || staged) {
+            const bool cool = g_sys.mode == climate::CLIMATE_MODE_COOL || stage.find("Cool") != std::string::npos;
+            a = cool ? climate::CLIMATE_ACTION_COOLING : climate::CLIMATE_ACTION_HEATING;
+            why = staged ? "demand stage active" : "compressor demand > 0";
+          } else if (blower_on) {
+            a = climate::CLIMATE_ACTION_FAN; why = "blower on, no demand";
+          }
+          g_sys.action = a;
+          pub_if_changed(id(hvac_action_reason), std::string(why));
+
+  # v8.8 fallback requests (1 s tick): when the boot SYSOP request got no usable answer (no SystemOpStatus.B and no ZoneMode),
+  # read the other profiles the UX360 itself requests at boot. GetProfile only: the TX gate lets it through with can_tx_enabled
+  # "false", exactly like the SYSOP request, and nothing here changes a setting. The script waits for a quiet bus before sending.
+  - interval: 1s
+    then:
+      - lambda: |-
+          using namespace trane_zone;
+          if (!${fallback_requests}) return;
+          static const std::vector<std::string> profiles = split_profiles("${fallback_profiles}");
+          const uint32_t now = millis();
+          // Verdict for the previous request: any 0x649 message within 3 s of it counts as an answer.
+          if (!g_fb.judged && (now - g_fb.last_send_ms) >= 3000) {
+            g_fb.judged = true;
+            const uint32_t got = g_rx_649.ok_count() - g_fb.last_msgs;
+            const bool answered = got > 0;
+            ESP_LOGI("trane_fb", "Fallback GetProfile %s: %s (%u new 0x649 message(s) within 3 s); state still missing: %s",
+                     g_fb.last_name.c_str(), answered ? "ANSWERED" : "NO REPLY", (unsigned) got, state_missing() ? "yes" : "no");
+            g_fb.summary += (g_fb.summary.empty() ? "" : ", ") + g_fb.last_name + (answered ? ": answered" : ": no reply");
+            id(fallback_status).publish_state("sent " + std::to_string(g_fb.sent) + "/" + std::to_string(${fallback_max_requests}) + " - " + g_fb.summary);
+          }
+          // v8.17g: never overlap a status probe; once the automatic boot refresh took over, the fallback sequence is finished.
+          if (g_probe.active || g_probe_boot.sent) return;
+          const int idx = fallback_step(g_fb, now, g_boot_req_sent, g_boot_req_sent_ms, g_sys.bus_ok, state_missing(),
+                                        ${fallback_after_s} * 1000u, ${fallback_gap_s} * 1000u, ${fallback_max_requests},
+                                        (int) profiles.size());
+          if (idx < 0) return;
+          g_fb.last_name = profiles[idx];
+          g_fb.last_send_ms = now;
+          g_fb.last_msgs = g_rx_649.ok_count();
+          g_fb.judged = false;
+          g_fb.sent++;
+          ESP_LOGI("trane_fb", "No SystemOpStatus/ZoneMode %u s after our boot SYSOP request: fallback request %d/%d %s",
+                   (unsigned) ((now - g_boot_req_sent_ms) / 1000u), g_fb.sent, (int) ${fallback_max_requests}, g_fb.last_name.c_str());
+          id(can_transmit_json).execute(profile_request_json(g_fb.last_name));
+
+  # v8.8: save the last-known state to flash (only on change, settled and rate limited - see SaveGate) and refresh the
+  # "State Source" diagnostic. 10 s tick; the text only changes on minute boundaries / state changes.
+  - interval: 10s
+    then:
+      - lambda: |-
+          using namespace trane_zone;
+          const uint32_t now = millis();
+          time_t ep = ::time(nullptr);
+          const uint32_t epoch = ep > 1700000000 ? (uint32_t) ep : 0;  // 0 = clock not valid yet
+          {
+            std::string cs = "previous run: " + (g_can_prev_run.empty() ? std::string("none recorded") : g_can_prev_run) +
+                             " | this run: " + (g_can_events.empty() ? std::string("none") : g_can_events);
+            if (cs.size() > 250) cs = cs.substr(cs.size() - 250);
+            if (id(can_safety_status).state != cs) id(can_safety_status).publish_state(cs);
+          }
+          std::string st = state_source_text(now, epoch);
+          {
+            const int nrt = count_restored_temps(epoch, ${zone_temp_max_age_h} * 3600u);
+            if (nrt > 0) st += "; zone temperatures restored " + std::to_string(nrt) + " (no live value yet)";
+          }
+          if (id(state_source).state != st) id(state_source).publish_state(st);
+          if (${zone_temp_persist}) {
+            SavedTemps ts = build_temps(g_temps_stored, g_temps_stored_valid, epoch);
+            if (g_temp_gate.tick(ts, g_temps_stored, g_temps_stored_valid, now, epoch, 120000u, ${zone_temp_min_save_min} * 60000u,
+                                 ${zone_temp_refresh_h} * 3600000u, 10)) {
+              if (id(temps_pref).save(&ts)) {
+                g_temps_stored = ts;
+                g_temps_stored_valid = true;
+                ESP_LOGI("trane_state", "Saved zone temperatures to flash: zone1 %.1f zone2 %.1f F", ts.tenths[1] / 10.0f, ts.tenths[2] / 10.0f);
+              } else {
+                ESP_LOGW("trane_state", "Saving the zone temperatures to flash FAILED");
+              }
+              g_temp_gate.saved(now);
+            }
+          }
+          if (!${state_persist}) return;
+          SavedState snap = build_snapshot(g_pr.stored, g_pr.stored_valid, epoch);
+          if (g_save_gate.tick(snap, g_pr.stored, g_pr.stored_valid, now, ${state_save_settle_s} * 1000u, ${state_save_min_s} * 1000u)) {
+            if (id(state_pref).save(&snap)) {
+              g_pr.stored = snap;
+              g_pr.stored_valid = true;
+              g_save_gate.saved(now);
+              ESP_LOGI("trane_state", "Saved state to flash: system mode code %d, zone1 mode %d hsp %d csp %d, zone2 mode %d hsp %d csp %d",
+                       (int) snap.sys_mode, (int) snap.zone_mode[1], (int) snap.hsp[1], (int) snap.csp[1], (int) snap.zone_mode[2],
+                       (int) snap.hsp[2], (int) snap.csp[2]);
+            } else {
+              g_save_gate.saved(now);  // do not retry every tick; the min interval applies
+              ESP_LOGW("trane_state", "Saving the state to flash FAILED");
+            }
+          }
+
+  # v8.16 status probe watch (active after a manual or automatic status probe). 1 s tick.
+  - interval: 1s
+    then:
+      - lambda: |-
+          using namespace trane_zone;
+          if (!g_probe.active) return;
+          const int r = probe_tick(g_probe, millis(), ${status_probe_window_s} * 1000u);
+          if (r == 1) {
+            // refresh candidate: the expected answer did not come -> re-send the GetProfile(s) so the SC360 keeps sending the
+            // UX360 its updates (a GetProfile of a still-subscribed profile is harmless)
+            for (const auto &p : probe_profiles(g_probe.cand)) {
+              ESP_LOGW("trane_probe", "no expected answer after %s s: re-sending %s", "${status_probe_window_s}",
+                       profile_request_json(p).c_str());
+              id(can_transmit_json).execute(profile_request_json(p));
+            }
+          } else if (r == 2) {
+            ESP_LOGW("trane_probe", "Request Full Status result: %s", g_probe.result.c_str());
+            if (!probe_expected_seen(g_probe) && g_probe.cand != PROBE_GETPROFILE_ZONESTATE && g_probe.cand != PROBE_NOOP_PUT_ZONE1)
+              ESP_LOGW("trane_probe", "check the UX360 screen; if its zone values stop updating, press again with candidate 4 "
+                       "(GetProfile ZONESTATE only) or restart the UX360");
+            id(status_probe_text).publish_state(g_probe.result);
+          }
+
+  # v8.16a / v8.17g automatic status probe once per boot, after the fallback sequence. 1 s tick.
+  - interval: 1s
+    then:
+      - lambda: |-
+          using namespace trane_zone;
+          if (g_probe_boot.done) return;
+          const uint32_t now = millis();
+          const bool en = ${status_probe_on_boot} && ${status_probe_enabled} && ${can_tx_enabled};
+          static const std::vector<std::string> profiles = split_profiles("${fallback_profiles}");
+          const bool fb_done = probe_boot_fallback_done(g_fb, now, ${fallback_requests}, state_missing(),
+                                                        ${fallback_max_requests}, (int) profiles.size(), ${fallback_gap_s} * 1000u);
+          // Defer while a manual probe is active or within its 30 s rate limit, or while CAN messages are still queued.
+          const bool busy = g_probe.active || id(can_transmit_json).is_running() ||
+                            (g_probe.sent_ms != 0 && (now - g_probe.sent_ms) < 30000u);
+          if (!probe_boot_tick(g_probe_boot, now, en, g_boot_req_sent, g_boot_req_sent_ms, g_sys.bus_ok,
+                               probe_boot_state_live(${status_probe_zones}), busy, g_unitid_ms, g_unitid_seen, ${status_probe_boot_after_s} * 1000u,
+                               10000u, fb_done))
+            return;
+          const int cand = PROBE_ZONE_SYSOP_REFRESH;
+          std::string why;
+          const auto msgs = probe_messages(cand, g_zone[1], &why);
+          if (msgs.empty()) return;
+          probe_start(g_probe, cand, now);
+          ESP_LOGW("trane_probe", "Automatic status probe at boot: sending candidate '%s' (%u message(s))",
+                   probe_option_name(cand), (unsigned) msgs.size());
+          for (size_t i = 0; i < msgs.size(); i++) {
+            ESP_LOGW("trane_probe", "  probe msg %u/%u: %s", (unsigned) (i + 1), (unsigned) msgs.size(), msgs[i].c_str());
+            id(can_transmit_json).execute(msgs[i]);
+          }
+          id(status_probe_text).publish_state(std::string("auto-sent at boot: ") + probe_option_name(cand) + " - watching");
+
+  # v8.10 OPT-IN experiment "UnitID replay" (unitid_replay "false" = off, nothing is sent). 1 s tick.
+  # Separate gate: does NOT depend on can_tx_enabled / can_request_state (it is not a settings write), but uses the same
+  # quiet-bus rule (can_tx_quiet_ms) and sends the captured frames raw, byte for byte, on 0x641.
+  - interval: 1s
+    then:
+      - lambda: |-
+          using namespace trane_zone;
+          if (!${unitid_replay}) return;
+          static bool inited = false;
+          if (!inited) {
+            inited = true;
+            g_ur.enabled = true;
+            g_ur.board_ok = std::string("${zone_label}") == "North";
+            if (!g_ur.board_ok) {
+              g_ur.status = "disabled: North UnitID only, this is not the North board";
+              ESP_LOGW("trane_uid", "UnitID replay is enabled but this is not the North board - will NOT send (North's UnitID only)");
+            } else {
+              g_ur.status = "armed (experiment)";
+              ESP_LOGI("trane_uid", "UnitID replay experiment ARMED: one replay of the North UX360 UnitID after %u s if no burst arrives",
+                       (unsigned) ${unitid_replay_after_s});
+            }
+            id(unitid_replay_status).publish_state(g_ur.status);
+          }
+          const uint32_t now = millis();
+          const bool burst_seen = g_rx_649.ok_count() > 0 || g_unitid_seen;
+          unitid_replay_tick(g_ur, now, burst_seen, ${unitid_replay_after_s} * 1000u);
+          if (g_ur.pending && burst_seen) {   // burst arrived while waiting for the quiet bus: do not replay
+            g_ur.pending = false;
+            g_ur.status = "not needed: burst/UnitID arrived while waiting";
+            ESP_LOGI("trane_uid", "UnitID replay cancelled: the burst arrived while waiting for a quiet bus");
+            id(unitid_replay_status).publish_state(g_ur.status);
+          }
+          if (g_ur.pending) {
+            const int q = unitid_replay_quiet(g_ur, now, g_last_641_649_ms, ${can_tx_quiet_ms}, 30000);
+            if (q == 0) return;
+            g_ur.pending = false;
+            if (g_can_stopped) {
+              g_ur.status = "dropped: CAN controller stopped";
+              id(unitid_replay_status).publish_state(g_ur.status);
+              return;
+            }
+            if (std::string("${can_mode}") != "NORMAL") {
+              g_ur.status = "dropped: CAN listen-only test mode";
+              ESP_LOGW("trane_uid", "UnitID replay DROPPED: can_mode ${can_mode} (listen-only test) - nothing is sent");
+              id(unitid_replay_status).publish_state(g_ur.status);
+              return;
+            }
+            if (q < 0) {
+              g_ur.status = "dropped: bus never quiet for 30 s";
+              ESP_LOGW("trane_uid", "UnitID replay DROPPED: bus never went quiet for %u ms within 30 s", (unsigned) ${can_tx_quiet_ms});
+            } else {
+              int errors = 0, total = 0;
+              for (int m = 0; m < 3; m++) {
+                const RawCanMsg &msg = NORTH_UNITID_REPLAY[m];
+                for (int k = 0; k < msg.n; k++) {
+                  std::vector<uint8_t> fr(msg.f[k], msg.f[k] + 8);
+                  if (id(hvac_can).send_data(0x641, false, fr) != canbus::ERROR_OK) errors++;
+                  total++;
+                  delay(3);
+                }
+                if (m < 2) delay(10);
+              }
+              g_tx_starts++;
+              g_last_tx_ms = millis();
+              g_ur.sent = errors == 0;
+              g_ur.sent_ms = millis();
+              g_ur.status = errors ? "SENT WITH ERRORS" : "replayed once (experiment)";
+              ESP_LOGW("trane_uid", "UnitID REPLAY sent (experiment, once per boot): 3 North UX360 UnitID messages, %d frames, %d errors", total, errors);
+            }
+            id(unitid_replay_status).publish_state(g_ur.status);
+          }
+          if (g_ur.sent && !g_ur.judged && (now - g_ur.sent_ms) >= 10000) {
+            g_ur.judged = true;
+            const bool got = g_rx_649.ok_count() > 0;
+            g_ur.status = got ? "replayed; 0x649 burst followed" : "replayed; no 0x649 message within 10 s";
+            ESP_LOGW("trane_uid", "UnitID replay result: %s (%u 0x649 message(s) total)", got ? "SC360 sent 0x649 data" : "NO 0x649 message",
+                     (unsigned) g_rx_649.ok_count());
+            id(unitid_replay_status).publish_state(g_ur.status);
+          }
+
+  # Ask the SC360 for its state again (v4: at most ${getprofile_max_retries} times, 60 s apart, and ONLY
+  # while CAN traffic is arriving) if the mode or the zone-1 setpoints are still unknown.
+  # v3 re-sent every 30 s forever, also while the bus was silent/unparsed; in the 12/8 17:14
+  # log the TX frames coincided with "error-passive" (17:15:10) and "Bus off" (17:15:40).
+  - interval: ${getprofile_retry_s}s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              using namespace trane_zone;
+              // v8.4: also wait for the boot request, so the 20 s retry interval cannot send the first (too early) request.
+              if (!g_boot_req_sent || !g_sys.bus_ok || g_pr.sys_mode_live || id(getprofile_tries) >= ${getprofile_max_retries})
+                return false;  // v7: stop retrying once the mode is known (capped at getprofile_max_retries)
+              if (g_probe.active) return false;  // v8.17g: do not overlap a status probe (this skip does not use a retry)
+              return true;
+          then:
+            - lambda: |-
+                id(getprofile_tries)++;
+            - script.execute:
+                id: can_transmit_json
+                payload: '{"GetProfile":"SYSOP"}'

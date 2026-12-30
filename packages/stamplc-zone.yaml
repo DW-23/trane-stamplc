@@ -1,0 +1,266 @@
+# ---------------------------------------------------------------------------
+# One UX360 zone: climate entity + per-zone sensors.
+# Included from the board file once per zone, e.g.
+#   zone2: !include { file: stamplc-zone.yaml, vars: { zone_num: "2", zone_name: "Bedrooms" } }
+# Entity NAMES below are deliberately identical to the old base template
+# ("${zone_name} Zone Temp", "Heat Setpoint ${zone_name} Zone", "Zone N Airflow",
+# ...) so their HA unique_ids, entity_ids and history are kept.
+# ---------------------------------------------------------------------------
+
+climate:
+  - platform: trane_zone
+    id: zone${zone_num}_climate
+    name: "${zone_name} Zone"
+    device_id: dev_thermostat
+    zone: ${zone_num}
+    min_setpoint: ${min_setpoint_f}
+    max_setpoint: ${max_setpoint_f}
+    deadband: ${deadband_f}
+    supports_heat_cool: ${supports_heat_cool}
+    write_status: zone${zone_num}_write_status
+    # v8.13 (writes stay blocked by the TX gate: can_tx_enabled "false"). The UX360 sets the mode PER ZONE:
+    # {"ZoneSettings":{"Put":{"<zone>":{"ZoneMode":"0|2|3"}}}}  0 = off, 2 = heat, 3 = cool (north_zones_off.log,
+    # north_v8_12_cool.log). It does NOT change the other zones (one zone heat + one cool is allowed). "Auto" never captured.
+    set_mode_action:
+      - script.execute:
+          id: can_transmit_json
+          payload: !lambda |-
+            int want = trane_zone::ZMODE_UNKNOWN;
+            switch (mode) {
+              case climate::CLIMATE_MODE_OFF:  want = trane_zone::ZMODE_OFF;  break;
+              case climate::CLIMATE_MODE_HEAT: want = trane_zone::ZMODE_HEAT; break;
+              case climate::CLIMATE_MODE_COOL: want = trane_zone::ZMODE_COOL; break;
+              default: break;
+            }
+            std::string j = trane_zone::zone_mode_put_json(${zone_num}, want);
+            if (j.empty())
+              ESP_LOGW("trane_zone", "Zone ${zone_num}: no verified ZoneMode code for this mode - nothing sent");
+            return j;
+    set_setpoints_action:
+      - script.execute:
+          id: can_transmit_json
+          payload: !lambda |-
+            // v8.12: UX360-identical template: Csp BEFORE Hsp, HoldType "1", Source "1" (was Hsp, Csp, HoldType ${hold_type})
+            return trane_zone::sp_override_put_json(${zone_num}, csp_f, hsp_f);
+
+sensor:
+  - platform: template
+    name: "${zone_name} Zone Temp"
+    id: zone${zone_num}_temp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Heat Setpoint ${zone_name} Zone"
+    id: zone${zone_num}_hsp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Cool Setpoint ${zone_name} Zone"
+    id: zone${zone_num}_csp
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Zone ${zone_num} Airflow"
+    id: zone${zone_num}_airflow
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Zone ${zone_num} Demand Pct"
+    id: zone${zone_num}_demand
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    device_id: dev_thermostat
+
+text_sensor:
+  - platform: template
+    name: "Zone ${zone_num} State"
+    id: zone${zone_num}_state
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Zone ${zone_num} HC Status"
+    id: zone${zone_num}_hc_status
+    entity_category: diagnostic
+    device_id: dev_thermostat
+
+  # v8.15a: readable status of this zone from ZoneStatus.N.HcStatus ("calling", "relieving air? ..." = code C, "idle", ...).
+  - platform: template
+    name: "Zone ${zone_num} Status"
+    id: zone${zone_num}_status_text
+    entity_category: diagnostic
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "Zone ${zone_num} Mode Code"
+    id: zone${zone_num}_mode_code
+    entity_category: diagnostic
+    device_id: dev_thermostat
+
+  - platform: template
+    name: "${zone_name} Zone Write Status"
+    id: zone${zone_num}_write_status
+    entity_category: diagnostic
+    icon: "mdi:check-network-outline"
+    device_id: dev_thermostat
+
+interval:
+  - interval: 2s
+    then:
+      - lambda: |-
+          using namespace trane_zone;
+          auto &zd = g_zone[${zone_num}];
+          auto *c = id(zone${zone_num}_climate);
+          c->set_bus_ok(g_sys.bus_ok);
+
+          // When the bus is down every value is unknown rather than stale.
+          const bool ok = g_sys.bus_ok;
+          // v8.8: right after boot, before any live message has arrived (or any CAN frame at all), show the restored
+          // last-known mode/setpoints instead of an empty/OFF card. As soon as the bus carries data this is false and
+          // live values rule (they overwrite the restored ones in g_zone / g_pr). "State Source" says which is which.
+          sync_sys_mode_from_state();
+          // v8.10: was "&& g_pr.live_update_ms == 0": a live ZoneMode (e.g. the zone-on at 15:36) made that false, and restored
+          // setpoints were then never applied to the card while the bus was down. Live values overwrite restored ones in g_zone,
+          // so showing the restored setpoints/mode here cannot hide live data.
+          const bool show_restored = !ok && g_pr.restored;
+          pub_if_changed(id(zone${zone_num}_temp),    ok ? zd.temp_f  : NAN);
+          pub_if_changed(id(zone${zone_num}_hsp),     (ok || show_restored) ? zd.hsp_f : NAN);
+          pub_if_changed(id(zone${zone_num}_csp),     (ok || show_restored) ? zd.csp_f : NAN);
+          pub_if_changed(id(zone${zone_num}_airflow), ok ? zd.airflow : NAN);
+          pub_if_changed(id(zone${zone_num}_demand),  ok ? zd.demand  : NAN);
+          if (!zd.state.empty()) pub_if_changed(id(zone${zone_num}_state), zd.state);
+          if (!zd.hc_status.empty()) pub_if_changed(id(zone${zone_num}_hc_status), zd.hc_status);
+          {
+            const std::string zs_txt = zone_status_text(zd.hc_status);
+            if (id(zone${zone_num}_status_text).state != zs_txt) id(zone${zone_num}_status_text).publish_state(zs_txt);
+          }
+          if (!zd.zone_mode_str.empty()) pub_if_changed(id(zone${zone_num}_mode_code), zd.zone_mode_str);
+          if (!ok && !show_restored) return;
+
+          {
+            // v8.15: live temperature, else the last-known one from flash (fresh enough), else NaN. Without a temperature the HA
+            // thermostat card shows the mode text ("Heat") in place of it. When the bus is stale only a restored value is shown.
+            time_t ep = ::time(nullptr);
+            const uint32_t epoch = ep > 1700000000 ? (uint32_t) ep : 0;
+            bool restored_t = false;
+            float ct = card_temperature(${zone_num}, epoch, ${zone_temp_max_age_h} * 3600u, &restored_t);
+            // v8.16 OPT-IN zone_temp_placeholder (default "false"): no temperature at all -> show the active setpoint instead
+            // (NOT a measurement; the zone action never uses it - it reads zd.temp_f)
+            if (${zone_temp_placeholder} && std::isnan(ct)) {
+              const CardSetpoints psp = card_setpoints(zd);
+              int pm = ZMODE_UNKNOWN;
+              if (c->mode == climate::CLIMATE_MODE_HEAT) pm = ZMODE_HEAT;
+              else if (c->mode == climate::CLIMATE_MODE_COOL) pm = ZMODE_COOL;
+              if (psp.known && c->mode != climate::CLIMATE_MODE_OFF) {
+                ct = placeholder_temperature(pm, psp.hsp, psp.csp);
+                restored_t = !std::isnan(ct);
+                static bool ph_logged = false;
+                if (!ph_logged && restored_t) {
+                  ph_logged = true;
+                  ESP_LOGW("trane_state", "${zone_name} Zone: no temperature known - card shows the setpoint %.0f F as a placeholder "
+                           "(zone_temp_placeholder)", ct);
+                }
+              }
+            }
+            if (ok || restored_t) c->update_current_temperature(ct);
+          }
+          if (ok) c->update_current_humidity(g_sys.humidity);
+          {
+            // v8.10: the zone's own setpoints (live or restored) - NAN/NAN when unknown, never a made-up value
+            const CardSetpoints sp = card_setpoints(zd);
+            c->update_setpoints(sp.hsp, sp.csp);
+          }
+          // v8.13: the card shows ITS OWN ZoneMode: "0" OFF, "2" HEAT, "3" COOL (mixed zones are possible). Only an unmapped
+          // code (Auto, never captured) or "not seen yet" (-1) follows the system mode (SystemOpStatus.B). If neither is
+          // known the card is left as it is.
+          // (v8.6 also used this rule, but it skipped the update whenever the system mode was unknown, so an explicit
+          // zone OFF could not be applied then.)
+          int sysm = ZMODE_UNKNOWN;
+          if (g_sys.mode == climate::CLIMATE_MODE_HEAT) sysm = ZMODE_HEAT;
+          else if (g_sys.mode == climate::CLIMATE_MODE_COOL) sysm = ZMODE_COOL;
+          else if (g_sys.mode == climate::CLIMATE_MODE_HEAT_COOL) sysm = ZMODE_HEAT_COOL;
+          else if (g_sys.mode == climate::CLIMATE_MODE_OFF) sysm = ZMODE_OFF;
+          // v8.9: unmapped zone-on code + no system mode at all -> use the inferred one (g_pr.inferred_mode, -1 if none / disabled)
+          const int rm = resolve_zone_mode_inferred(zd.zone_mode, g_sys.mode_known, sysm, g_pr.inferred_mode);
+          if (rm == ZMODE_OFF) c->update_mode(climate::CLIMATE_MODE_OFF);
+          else if (rm == ZMODE_HEAT) c->update_mode(climate::CLIMATE_MODE_HEAT);
+          else if (rm == ZMODE_COOL) c->update_mode(climate::CLIMATE_MODE_COOL);
+          else if (rm == ZMODE_HEAT_COOL) c->update_mode(climate::CLIMATE_MODE_HEAT_COOL);
+          // v8.11: one line per card ~30 s after boot. The device log of the first seconds after a boot is not reliably captured
+          // (the log client attaches late), so this shows what the card holds then: restored, inferred or live.
+          {
+            static bool card_logged = false;
+            if (!card_logged && millis() >= 30000u) {
+              card_logged = true;
+              ESP_LOGI("trane_state", "${zone_name} Zone card at 30 s uptime: mode %s, targets %.0f/%.0f (State Source: %s)",
+                       LOG_STR_ARG(climate::climate_mode_to_string(c->mode)),
+                       std::isnan(c->target_temperature_low) ? -1.0f : c->target_temperature_low,
+                       std::isnan(c->target_temperature_high) ? -1.0f : c->target_temperature_high,
+                       id(state_source).state.c_str());
+            }
+          }
+          if (!ok) return;  // v8.8: restored display stops here (no presets / action without a live bus)
+          for (auto p : {climate::CLIMATE_PRESET_HOME, climate::CLIMATE_PRESET_AWAY, climate::CLIMATE_PRESET_SLEEP})
+            c->update_preset_values(p, g_sys.preset_hsp[p], g_sys.preset_csp[p]);
+
+          // Zone action (v7). No per-zone "calling" field was found in the JSON: ZoneStatus.N.G (demand)
+          // is always empty, F is "B" for every zone, ZoneCardState.N.D is "C" for every zone, and
+          // ZoneStatus.N.E (airflow %) is 100 for zone 1 but 25-37 for zones 2/3 - its meaning is
+          // unconfirmed. Nexia reports the system action for every zone. So the per-zone action is
+          // DERIVED: system heating AND this zone's temperature <= its heat setpoint + start margin
+          // (default 0.5 F); it returns to idle once the temperature is >= setpoint + stop margin
+          // (default 1.0 F). Cooling is mirrored. Falls back to the system action if a value is unknown.
+          auto a = g_sys.action;
+          // v8.13: the system action is for the whole system; a zone that is off, or in the other mode (mixed heat/cool), is idle
+          if (rm == ZMODE_OFF) a = climate::CLIMATE_ACTION_OFF;
+          else if ((rm == ZMODE_HEAT && a == climate::CLIMATE_ACTION_COOLING) ||
+                   (rm == ZMODE_COOL && a == climate::CLIMATE_ACTION_HEATING))
+            a = climate::CLIMATE_ACTION_IDLE;
+          const bool running = a == climate::CLIMATE_ACTION_HEATING || a == climate::CLIMATE_ACTION_COOLING ||
+                               a == climate::CLIMATE_ACTION_FAN;
+          if (${zone_action_by_airflow} && running && !std::isnan(zd.airflow) && zd.airflow < ${zone_airflow_min_pct})
+            a = climate::CLIMATE_ACTION_IDLE;
+          const bool is_heat = a == climate::CLIMATE_ACTION_HEATING;
+          const bool is_cool = a == climate::CLIMATE_ACTION_COOLING;
+          const float zt = zd.temp_f;
+          const float sp = is_heat ? zd.hsp_f : zd.csp_f;
+          const std::string am = "${zone_action_mode}";
+          // v8.14 "hcstatus": the SC360's own per-zone call (ZoneStatus.N.HcStatus "3" = calling). Unknown code -> setpoint rule.
+          const int hc_call = am == "hcstatus" ? zone_call_from_hcstatus(zd.hc_status) : -1;
+          if (hc_call >= 0) {
+            zd.calling = hc_call == 1;
+            if ((is_heat || is_cool) && !zd.calling) a = climate::CLIMATE_ACTION_IDLE;
+          } else if ((is_heat || is_cool) && !std::isnan(zt) && !std::isnan(sp) &&
+              (am == "setpoint" || am == "hcstatus")) {
+            if (is_heat) {
+              if (zt <= sp + ${zone_call_start_f}) zd.calling = true;
+              else if (zt >= sp + ${zone_call_stop_f}) zd.calling = false;
+            } else {
+              if (zt >= sp - ${zone_call_start_f}) zd.calling = true;
+              else if (zt <= sp - ${zone_call_stop_f}) zd.calling = false;
+            }
+            if (!zd.calling) a = climate::CLIMATE_ACTION_IDLE;
+          } else if (!is_heat && !is_cool) {
+            zd.calling = true;  // system not heating/cooling: reset for the next cycle
+          }
+          c->update_action(a);
