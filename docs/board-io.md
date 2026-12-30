@@ -88,7 +88,7 @@ no leak action that switches a relay or sounds the buzzer.
 - Off: the display shows **Clear**.
 
 **Wiring in the reference installation:** the iWave-R ion generator's alarm output is two brown
-wires. One goes to any StampPLC **COM** terminal and the other to screw terminal **In2** (top row,
+wires. One goes to any StamPLC **COM** terminal and the other to screw terminal **In2** (top row,
 position 2). In the firmware, terminal In2 is read through **AW9523 channel 5**; it is not an
 ESP32 GPIO.
 

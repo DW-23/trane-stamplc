@@ -19,7 +19,7 @@ at boot and `Restored ... from flash` when they are published.
 
 Symptoms: almost no valid JSON, 0x649 messages that are only a header and a final frame, requests
 not answered. In earlier cases a UX360 panel interaction or a full HVAC power cycle cleared it.
-This was judged to be the Trane session, not the StampPLC firmware.
+This was judged to be the Trane session, not the StamPLC firmware.
 
 ## CAN JSON Dropped climbs with every message
 
@@ -34,9 +34,9 @@ flash erase has begun.
 
 ## CAN termination
 
-The StampPLC has a switchable 120 Ω termination resistor, and the Trane bus has its own
+The StamPLC has a switchable 120 Ω termination resistor, and the Trane bus has its own
 termination. With power off and the board's CAN connector unplugged, measure CANH-CANL on the
-StampPLC side: about 120 Ω means the switch is ON. On the Trane side of the cable, about 60 Ω
+StamPLC side: about 120 Ω means the switch is ON. On the Trane side of the cable, about 60 Ω
 means two terminations (normal), about 120 Ω means one, about 40 Ω means three.
 
 ## Trane Data Stale

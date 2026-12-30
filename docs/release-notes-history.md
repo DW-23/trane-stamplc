@@ -1,4 +1,4 @@
-# StampPLC / Trane UX360 ESPHome rework (12/8/2026)
+# StamPLC / Trane UX360 ESPHome rework (12/8/2026)
 
 ## Files
 | Path | What |
@@ -39,7 +39,7 @@ Note: the North board in the ESPHome dashboard is `trane-stamnorth.yaml`; keep t
 
 ## v2 (after the owner's answers and the trane_hvac source)
 * HoldType "2" ("Holding Permanently") is fine: no Trane schedules, setbacks will be done by HA.
-* No Auto mode. No automations use the StampPLC `set_temperature` / `set_mode` API actions; they are kept
+* No Auto mode. No automations use the StamPLC `set_temperature` / `set_mode` API actions; they are kept
   (routed through the zone-1 climate) and can be deleted from `p_api` section of stamplc-base.yaml any time.
 * After migration, build the HA setbacks against the new zone climates (e.g. `climate.set_temperature` with
   `target_temp_low`/`target_temp_high` on each zone), not the Nexia ones. Check the zone's Write Status sensor
@@ -53,7 +53,7 @@ Note: the North board in the ESPHome dashboard is `trane-stamnorth.yaml`; keep t
 
 ### 1. Install the files
 1. Copy `custom_components/trane_zone` to `/config/custom_components/trane_zone` (next to `trane_hvac`; leave `trane_hvac` in place for now as a rollback).
-2. Back up your current `/config/esphome/*.yaml` for both StampPLCs.
+2. Back up your current `/config/esphome/*.yaml` for both StamPLCs.
 3. Copy `stamplc-base.yaml`, `stamplc-zone.yaml`, `stamplcsouth.yaml` into `/config/esphome`.
    Copy `stamplcnorth.yaml` too, but rename it to `trane-stamnorth.yaml` (replaces the current one when you get to North).
 4. Add the 4 secrets to your real `/config/esphome/secrets.yaml` with the SAME values you use today:
@@ -73,7 +73,7 @@ Note: the North board in the ESPHome dashboard is `trane-stamnorth.yaml`; keep t
 Watch these side by side (history graphs are easiest):
 * Mode and heat/cool setpoints: new South/Master/Upstairs zones vs `climate.main`, `climate.master`, `climate.upstairs_2`.
 * Current temperatures per zone.
-* HVAC action (heating/idle/fan) vs Nexia and vs the compressor sensors. Nexia lags by several minutes; the StampPLC should lead it.
+* HVAC action (heating/idle/fan) vs Nexia and vs the compressor sensors. Nexia lags by several minutes; the StamPLC should lead it.
 * Zone names read correctly (no more "Bedroo3"-style garbage), blower and compressor Hz drop to 0 when off.
 If zone actions look wrong for Master/Upstairs, tell me the zone airflow values when idle vs calling and I'll tune `zone_airflow_min_pct`.
 
@@ -92,7 +92,7 @@ North zones: North (zone 1) and Bedrooms (zone 2). Compare against `climate.nort
    e.g. `climate.trane_north`, `climate.trane_bedrooms`, `climate.trane_south`, `climate.trane_master`, `climate.trane_upstairs`.
 2. Update dashboards and automations from `climate.north`, `climate.bedrooms`, `climate.main`, `climate.master`,
    `climate.upstairs_2` to the new zone climates.
-3. Delete the old unavailable StampPLC entities (old system climates, "0x490 Status").
+3. Delete the old unavailable StamPLC entities (old system climates, "0x490 Status").
 
 ### 7. Retire Nexia
 1. Disable the Nexia integration (Settings -> Devices & services -> Nexia -> Disable) and run a week on local only.
@@ -486,7 +486,7 @@ Changes (v8.7):
   Ack but no data here, whereas after the thermostat boot (previous log) the burst and SystemOpStatus arrived. Not changed.
 
 ## v8.8: last-known state kept in flash + fallback GetProfile requests (after the North v8.6 no-data boot, read-only)
-Problem: after a StampPLC reboot the SC360 often sends nothing (2 of 3 North boots: no burst, our SYSOP GetProfile Acked but
+Problem: after a StamPLC reboot the SC360 often sends nothing (2 of 3 North boots: no burst, our SYSOP GetProfile Acked but
 unanswered), so the cards showed OFF / no setpoints. `can_tx_enabled` stays "false"; nothing here writes a setting.
 
 ### 1. Persist the last-known state (substitution `state_persist`, default "true")
@@ -770,7 +770,7 @@ What the logs show (14 board boots whose log covers the boot, plus this flash, w
 
 Possible mechanisms (not distinguishable from logs): (1) the TWAI controller starting in normal mode on a live bus (it ACKs frames from the first frame on; a controller that joins
 in the middle of a frame can disturb it); (2) a glitch on the CAN TX pin (GPIO42 is a JTAG pad, floating during reset/OTA reboot) or transceiver (SIT1044, 5 V domain, not isolated -
-M5Stack schematic) powering up; (3) ground/power coupling: the StampPLC CAN transceiver is NOT galvanically isolated and the PWR-CAN connector power pins are the board's input
+M5Stack schematic) powering up; (3) ground/power coupling: the StamPLC CAN transceiver is NOT galvanically isolated and the PWR-CAN connector power pins are the board's input
 supply, so a shared or floating supply/ground can disturb the bus when the board starts (Wi-Fi start is a current step); (4) the UX360 reacting to a new node ACKing.
 Because the effect is probabilistic (about 50 %), it depends on the bus state (which frame is on the wire) when the board starts.
 
@@ -779,7 +779,7 @@ Recommended tests (in this order, nothing risky; each: note whether a UnitID app
 2. Listen-only boot test (new, see below): `can_mode: "LISTENONLY"` in the board file, flash once, then press the restart button 6 times. In this mode the controller sends
    no ACKs, no error frames and nothing else; every script's TX path is skipped. UnitID after boots anyway => not our ACK/TX/TWAI traffic -> look at power/ground/pin glitches.
    No UnitID in any boot => the ACK/TWAI start is the trigger -> keep a delayed TWAI start as the next change. Switch back to NORMAL afterwards.
-3. Power: confirm the StampPLC has its own 24 V DC supply (not the thermostat/SC360 24 V), GND not tied to the thermostat other than via the CAN GND wire; try the boot with the CAN
+3. Power: confirm the StamPLC has its own 24 V DC supply (not the thermostat/SC360 24 V), GND not tied to the thermostat other than via the CAN GND wire; try the boot with the CAN
    plug removed and re-insert it 60 s later (UX360 reaction on plug-in vs. on boot).
 4. Compare "Reset Reason" (new diagnostic text sensor): power-on / software restart (OTA, restart button) / brownout / watchdog. A brownout or watchdog on our board would show up there.
 No firmware behaviour change was made for this (nothing is clearly justified yet); only two diagnostics were added.
@@ -858,10 +858,10 @@ Times CST.
   which only fights the transceiver's RXD output through R12 100 Ohm and does not reach the bus.
 
 ### Hardware - check first: the 120 Ohm termination switch
-The StampPLC has a "PWR-CAN 120 Ohm termination resistor switch" (S1, MSK12C02, R1 120 Ohm between CANH and CANL; M5Stack usage guide + IO schematic).
+The StamPLC has a "PWR-CAN 120 Ohm termination resistor switch" (S1, MSK12C02, R1 120 Ohm between CANH and CANL; M5Stack usage guide + IO schematic).
 The Trane bus already has its own termination. If S1 is ON, the bus has an extra 120 Ohm (2 x 120 -> 3 x 120 = 40 Ohm instead of 60 Ohm): lower signal
 margin, more sensitivity to any disturbance. How to check: power OFF the HVAC and the board, unplug the board's CAN connector, measure CANH-CANL on the
-StampPLC side: ~120 Ohm = switch ON (set it OFF), open = OFF. Then measure CANH-CANL on the Trane side of the cable: ~60 Ohm = two terminations (correct),
+StamPLC side: ~120 Ohm = switch ON (set it OFF), open = OFF. Then measure CANH-CANL on the Trane side of the cable: ~60 Ohm = two terminations (correct),
 ~120 Ohm = only one (then the board's terminator may be wanted ON - ask before changing), ~40 Ohm = three (one too many).
 Also: the transceiver is NOT isolated (5 V domain, board GND). The NDR-120-24 output is floating; use only CANH/CANL (+ the Trane bus reference/common if
 the bus has one) and never the XT30 power pins (they are the board's 24 V input). If problems remain: an isolated CAN transceiver (e.g. M5Stack CAN Unit with
@@ -1213,7 +1213,7 @@ Changed vs v8.16c: config/stamplc-base.yaml (version, 4 substitutions, 2 note_js
 
 ## v8.17c: IDF 6.1 build fix + two diagnostic version sensors (12/18/2026)
 * `custom_components/trane_zone/can_safety.h`: ESP-IDF 6.x (ESPHome 2026.12.1 uses 6.1.1) moved `soc/twai_periph.h` to `hal/twai_periph.h` and renamed `twai_controller_periph_signals.controllers[0].tx_sig` to `twai_periph_signals[0].tx_sig`. The header and name are now chosen with `__has_include`, so it builds on ESPHome 2026.11.x (IDF 5.5) and 2026.12.1 (IDF 6.1.1). Same signal value (TWAI_TX_IDX = 116 on the ESP32-S3). This fix was first shipped in the zip named `esphome_trane_v8_17b.zip`, whose version string still said "8.17a".
-* New diagnostic text sensors on the main StampPLC device (no `device_id`, next to "CAN Safety" / "Reset Reason"):
+* New diagnostic text sensors on the main StamPLC device (no `device_id`, next to "CAN Safety" / "Reset Reason"):
   * "StampPLC Config Version" (`text_sensor..._stamplc_config_version`): substitution `stamplc_config_version`, "8.17c".
   * "Trane Firmware Version" (`text_sensor..._trane_firmware_version`): substitution `trane_firmware_version`, default "unknown" in stamplc-base.yaml; North board file sets "v12", South "v9".
 * `esphome.project.version` "8.17c". `can_tx_enabled` stays "false".
@@ -1221,7 +1221,7 @@ Changed vs v8.16c: config/stamplc-base.yaml (version, 4 substitutions, 2 note_js
 
 ## v8.17d: "Trane Firmware Version" read live from the Trane (12/18/2026)
 * The hardcoded `trane_firmware_version` substitution ("v12" North / "v9" South, added in 8.17c) is removed from stamplc-base.yaml and both board files.
-* The diagnostic text sensor "Trane Firmware Version" (main StampPLC device, `update_interval: never`, no lambda) is now published with the same value as the SC360 "Config Version" (`VersionDetails.ConfigPropertiesVersion` on 0x649). This is the only place `config_version` is published, and there is no restored value (template text sensors are not saved to flash), so it stays `unknown` until a live VersionDetails message arrives.
+* The diagnostic text sensor "Trane Firmware Version" (main StamPLC device, `update_interval: never`, no lambda) is now published with the same value as the SC360 "Config Version" (`VersionDetails.ConfigPropertiesVersion` on 0x649). This is the only place `config_version` is published, and there is no restored value (template text sensors are not saved to flash), so it stays `unknown` until a live VersionDetails message arrives.
 * Value seen in the logs: North `12.2.0`; South `80` (logs v7, v8..v8_4_bw20 and southlog, e.g. 11:02:51 on 12/9). So South shows "80" whenever its SC360 sends VersionDetails, and `unknown` only while it sends none.
 * `esphome.project.version` and `stamplc_config_version` = "8.17d". `can_tx_enabled` stays "false".
 * Verified: `esphome config` and `esphome compile` OK for stamplcnorth and stamplcsouth on ESPHome 2026.12.1 / ESP-IDF 6.1.1. Not flashed.

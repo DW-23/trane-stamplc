@@ -28,7 +28,7 @@ shortened from the comments in the base package; the comments there have the ful
 
 | Substitution | Default | Meaning |
 |---|---|---|
-| `stamplc_config_version` | `"8.18"` | v8.17c: shown by the diagnostic text sensor "StampPLC Config Version"; must match esphome.project.version. (v8.17d: "Trane Firmware Version" is no longer a substitution; it mirrors the live VersionDetails Config Version.) |
+| `stamplc_config_version` | `"8.19"` | v8.17c: shown by the diagnostic text sensor "StampPLC Config Version"; must match esphome.project.version. (v8.17d: "Trane Firmware Version" is no longer a substitution; it mirrors the live VersionDetails Config Version.) |
 | `mode_code_heat` | `"A"` | UX360 SystemMode / SystemOpStatus.B codes (seen in the original code: A/B/C). |
 | `mode_code_cool` | `"B"` | SystemOpStatus.B code for cool. |
 | `mode_code_off` | `"C"` | SystemOpStatus.B code for off. |
@@ -44,7 +44,7 @@ shortened from the comments in the base package; the comments there have the ful
 | `can_mode` | `"NORMAL"` | v8.13 DIAGNOSTIC (restart investigation): TWAI controller mode. "NORMAL" = as before (ACKs frames, can transmit). "LISTENONLY" = receive only: no ACK bit, no error frames, and NOTHING is transmitted (TX path of every script is skipped). Use it ONLY for the boot test described in the README ("does the UX360 still re-announce itself when we only listen?"). Valid values: NORMAL, LISTENONLY.  (NO_ACK also exists but is not useful here.) |
 | `can_safe_shutdown` | `"true"` | v8.14: leave the CAN bus cleanly before an OTA flash and before every software reboot (restart / safe-mode button, end of OTA): wait for our TX to drain (bounded 100 ms), stop the TWAI controller (no ACKs / error frames), and hold the TX pin high (recessive) as a plain GPIO. Resumes the controller if an OTA fails/aborts. "false" = v8.13 behaviour. |
 | `can_boot_hold_ms` | `"2000"` | v8.14: at boot, hold the controller stopped for this long after ESPHome started it (TX pin held recessive), then start it on an idle bus. "0" = no hold. Only active with can_safe_shutdown "true". |
-| `can_tx_gpio` | `"42"` | StampPLC PWR-CAN pins (SIT1044QTK/3: TXD <- G42 via 100R, RXD -> G43 via 100R; STB is tied to GND on the board). |
+| `can_tx_gpio` | `"42"` | StamPLC PWR-CAN pins (SIT1044QTK/3: TXD <- G42 via 100R, RXD -> G43 via 100R; STB is tied to GND on the board). |
 | `can_rx_gpio` | `"43"` | CAN RX pin (see can_tx_gpio). |
 | `can_request_state` | `"true"` | v6: allow ONLY the read request {"GetProfile":"SYSOP"} (once at boot + up to getprofile_max_retries retries, 60 s apart) while can_tx_enabled stays "false" (writes blocked). Evidence (v4/v5 logs): the SC360 sends its full state (zones, setpoints, mode, names - ~880 frames) only after a GetProfile; with no request (v5) only change updates arrive and most values stay unknown. v7: default on - the v6 log shows the mode only arrived after read requests |
 | `can_raw_log` | `"false"` | v6 diagnostic: log raw 0x649 frames (hex) at INFO under tag "trane_raw" - the first 200 frames after boot, then at most 1 per second - plus one line per completed message (length + first 60 chars). Certificate/secret-looking content is never printed. Set "false" after the trial. v7: off by default (the 0x649 framing is now known); set "true" only to debug |

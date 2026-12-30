@@ -2,7 +2,7 @@
 
 ## Why
 
-The SC360 sends its full state mainly after a request or a UX360 session start. After a StampPLC
+The SC360 sends its full state mainly after a request or a UX360 session start. After a StamPLC
 reboot the board may only hear change updates, so zone modes, setpoints and temperatures of
 zones 2+ can stay unknown or show restored values. A plain `GetProfile` for a profile that is
 already subscribed is ignored.

@@ -2,7 +2,7 @@
 
 Reference installation: **North** runs UX360 firmware **12.02**, **South** runs **09.04**.
 According to Trane (as reported by the owner), firmware 12 is a slow rollout that was not sent to
-all devices. The same StampPLC firmware runs on both boards; there is no per-firmware switch.
+all devices. The same StamPLC firmware runs on both boards; there is no per-firmware switch.
 
 ## Same on both
 
@@ -17,7 +17,7 @@ all devices. The same StampPLC firmware runs on both boards; there is no per-fir
 | Zones | 2 (North, Bedrooms); board sets nothing, `status_probe_zones` default `"2"` | 3 (South, Master, Upstairs); board sets `status_probe_zones: "3"` |
 | "Trane Firmware Version" (live `VersionDetails.ConfigPropertiesVersion`) | `12.2.0` | `80` in the captured logs (not `09.04`) |
 | `UnitID` at the start of a boot burst | Not seen in the first North log (4 min) | Sent on 0x641 at the start of every boot burst in the early logs |
-| Stuck session | - | South was seen in a state where the SC360 answered no requests and sent only abandoned 0x649 header/final frame pairs. A full HVAC power cycle fixed it on Dec 9; on Dec 10 using the South UX360 panel cleared it. Judged not caused by the StampPLC firmware |
+| Stuck session | - | South was seen in a state where the SC360 answered no requests and sent only abandoned 0x649 header/final frame pairs. A full HVAC power cycle fixed it on Dec 9; on Dec 10 using the South UX360 panel cleared it. Judged not caused by the StamPLC firmware |
 
 ## Open / uncertain
 
