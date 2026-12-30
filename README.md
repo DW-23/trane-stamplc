@@ -59,7 +59,7 @@ bus wires.*
 transceiver is not isolated.
 
 The base package also reads three DS18B20 (1-Wire, GPIO1) temperature probes and the StampPLC's
-own inputs, relays and display. Those are specific to the reference installation.
+own inputs, relays and display. See [docs/board-io.md](docs/board-io.md) for the pins and how to adapt or remove them.
 
 ### CAN Bus Connection
 
@@ -236,7 +236,7 @@ Assistant prefixes entity names with the device name, e.g. "North Trane Thermost
   UnitID Replay, Last 0x490 Frame, Status Probe, CAN Safety, StampPLC Config Version, Reset Reason.
 - Controls: Request Full Status (experimental) button, Status Probe Candidate select,
   "<label> Trane Restart", "<label> Trane Safe Mode Boot", Enable CAN Trace.
-- Board hardware from the reference installation: relays 1-4, inputs, buttons A-C, leak sensors,
+- [Board hardware](docs/board-io.md): relays 1-4, inputs, buttons A-C, leak sensors,
   iWave-R alarm, DS18B20 attic / return / duct temperatures, INA226 power, LM75B temperature.
 
 The API also keeps the legacy actions `esphome.<device>_set_temperature` and
@@ -246,6 +246,7 @@ The API also keeps the legacy actions `esphome.<device>_set_temperature` and
 
 - [docs/protocol.md](docs/protocol.md) - CAN IDs, JSON messages, HcStatus code table
 - [docs/status-probe.md](docs/status-probe.md) - status probe and automatic boot refresh (8.17g)
+- [docs/board-io.md](docs/board-io.md) - non-CAN hardware: inputs, leak sensors, relays, temperatures and display
 - [docs/substitutions.md](docs/substitutions.md) - all substitutions, defaults and meaning
 - [docs/firmware-9-vs-12.md](docs/firmware-9-vs-12.md) - differences between UX360 firmware 09.04 and 12.02
 - [docs/flashing.md](docs/flashing.md) - flashing and updating
