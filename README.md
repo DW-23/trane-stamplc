@@ -49,6 +49,12 @@ It was built to replace the cloud-based Trane Nexia integration with local contr
 | HVAC | Trane UX360 thermostat + SC360 controller, multi-zone. Reference install: **North** (UX360 firmware 12.02, zones North + Bedrooms) and **South** (UX360 firmware 09.04, zones South + Master + Upstairs) |
 | Board drivers | [Beormund/esphome-m5stamplc](https://github.com/Beormund/esphome-m5stamplc) external components (`aw9523`, `lm75b`, `rx8130`), pulled from GitHub by the base package |
 
+![StampPLC, 24 V power supply and terminal blocks on a DIN rail](docs/images/install.jpg)
+
+*Reference installation: an M5Stack StampPLC mounted on a DIN rail next to a 24 V DIN-rail power
+supply (label reads NDR-120-24). Lever-style DIN terminal blocks are used to tap the ComfortLink II
+bus wires.*
+
 **CAN wiring to the Trane bus:** see [CAN Bus Connection](#can-bus-connection). The on-board
 transceiver is not isolated.
 
@@ -110,13 +116,14 @@ why the component lives there instead of `custom_components/`.
    addresses `ds1_address`..`ds3_address`, the zones, and `status_probe_zones` (number of zones).
 5. In the ESPHome dashboard: **Validate**, then **Install**.
 
-Minimal board file (North):
+Minimal board file (3-zone South, matches [examples/stamplcsouth.yaml](examples/stamplcsouth.yaml)):
 
 ```yaml
 substitutions:
-  device_name: "stamplcnorth"
-  friendly_name: "Trane StamNorth"
-  zone_label: "North"
+  device_name: "stamplcsouth"
+  friendly_name: "Trane StamSouth"
+  zone_label: "South"
+  status_probe_zones: "3"
   ds1_address: "0x0000000000000000"   # your DS18B20 addresses
   ds2_address: "0x0000000000000000"
   ds3_address: "0x0000000000000000"
@@ -124,8 +131,8 @@ substitutions:
   wifi_ssid: !secret wifi_ssid
   wifi_password: !secret wifi_password
   fallback_password: !secret fallback_pass
-  api_encryption_key: !secret stamplcnorth_api_key
-  ota_password: !secret stamplcnorth_ota_password
+  api_encryption_key: !secret stamplcsouth_api_key
+  ota_password: !secret stamplcsouth_ota_password
 
 external_components:
   - source: github://DW-23/trane-stampplc@v8.18
@@ -142,17 +149,26 @@ packages:
     url: https://github.com/DW-23/trane-stampplc
     files:
       - path: packages/stamplc-zone.yaml
-        vars: { zone_num: "1", zone_name: "North" }
+        vars: { zone_num: "1", zone_name: "South" }
     ref: v8.18
     refresh: never
   zone2:
     url: https://github.com/DW-23/trane-stampplc
     files:
       - path: packages/stamplc-zone.yaml
-        vars: { zone_num: "2", zone_name: "Bedrooms" }
+        vars: { zone_num: "2", zone_name: "Master" }
+    ref: v8.18
+    refresh: never
+  zone3:
+    url: https://github.com/DW-23/trane-stampplc
+    files:
+      - path: packages/stamplc-zone.yaml
+        vars: { zone_num: "3", zone_name: "Upstairs" }
     ref: v8.18
     refresh: never
 ```
+
+For a 2-zone system, just omit `zone3` (and remove `status_probe_zones` or set it to "2", its default), and use that system's device and zone names. See [examples/stamnorth.yaml](examples/stamnorth.yaml).
 
 Notes:
 
