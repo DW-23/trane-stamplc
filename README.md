@@ -147,32 +147,32 @@ substitutions:
   ota_password: !secret stamplcsouth_ota_password
 
 external_components:
-  - source: github://DW-23/trane-stampplc@${trane_ref}
+  - source: github://DW-23/trane-stamplc@${trane_ref}
     components: [trane_zone]
     refresh: never
 
 packages:
   base:
-    url: https://github.com/DW-23/trane-stampplc
+    url: https://github.com/DW-23/trane-stamplc
     files: [packages/stamplc-base.yaml]
     ref: ${trane_ref}
     refresh: never
   zone1:
-    url: https://github.com/DW-23/trane-stampplc
+    url: https://github.com/DW-23/trane-stamplc
     files:
       - path: packages/stamplc-zone.yaml
         vars: { zone_num: "1", zone_name: "South" }
     ref: ${trane_ref}
     refresh: never
   zone2:
-    url: https://github.com/DW-23/trane-stampplc
+    url: https://github.com/DW-23/trane-stamplc
     files:
       - path: packages/stamplc-zone.yaml
         vars: { zone_num: "2", zone_name: "Master" }
     ref: ${trane_ref}
     refresh: never
   zone3:
-    url: https://github.com/DW-23/trane-stampplc
+    url: https://github.com/DW-23/trane-stamplc
     files:
       - path: packages/stamplc-zone.yaml
         vars: { zone_num: "3", zone_name: "Upstairs" }

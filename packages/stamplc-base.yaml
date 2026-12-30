@@ -405,7 +405,7 @@ external_components:
 
   # The trane_zone component is NOT loaded here. A local relative path would not work when this
   # package is pulled from GitHub, so each board file declares it under external_components:
-  #   - source: github://DW-23/trane-stampplc@v8.19
+  #   - source: github://DW-23/trane-stamplc@v8.19
   #     components: [trane_zone]
   # (or type: local, path: ../components for a checkout). See examples/.
 

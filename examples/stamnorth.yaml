@@ -24,7 +24,7 @@ substitutions:
 
 # trane_zone custom component from this repository, pinned to the release in ${trane_ref}.
 external_components:
-  - source: github://DW-23/trane-stampplc@${trane_ref}
+  - source: github://DW-23/trane-stamplc@${trane_ref}
     components: [trane_zone]
     refresh: never   # a tag never changes; bump the tag to update
 
@@ -33,19 +33,19 @@ packages:
   #   base: !include ../packages/stamplc-base.yaml
   #   zone1: !include { file: ../packages/stamplc-zone.yaml, vars: { zone_num: "1", zone_name: "..." } }
   base:
-    url: https://github.com/DW-23/trane-stampplc
+    url: https://github.com/DW-23/trane-stamplc
     files: [packages/stamplc-base.yaml]
     ref: ${trane_ref}
     refresh: never
   zone1:
-    url: https://github.com/DW-23/trane-stampplc
+    url: https://github.com/DW-23/trane-stamplc
     files:
       - path: packages/stamplc-zone.yaml
         vars: { zone_num: "1", zone_name: "North" }
     ref: ${trane_ref}
     refresh: never
   zone2:
-    url: https://github.com/DW-23/trane-stampplc
+    url: https://github.com/DW-23/trane-stamplc
     files:
       - path: packages/stamplc-zone.yaml
         vars: { zone_num: "2", zone_name: "Bedrooms" }
