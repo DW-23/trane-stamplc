@@ -11,7 +11,8 @@
 ## First install from GitHub
 
 1. Copy `examples/stamnorth.yaml` / `examples/stamplcsouth.yaml` to your ESPHome folder.
-2. Keep `@v8.19` / `ref: v8.19` the same everywhere.
+2. Set `trane_ref` under `substitutions:` to the release tag (for example `"v8.19"`). The component
+   `source:` and every package `ref:` use `${trane_ref}`, so an update is a one-line change.
 3. Add the secrets listed in `secrets.yaml.example` to your `secrets.yaml`. Use the **same**
    API keys and OTA passwords the boards use today, otherwise Home Assistant has to re-pair the
    device and OTA needs the new password.
@@ -25,8 +26,9 @@
 
 ## Updating to a new release
 
-Change the tag in the `external_components` source and in every `packages:` entry to the new
-tag, then Validate and Install. With `refresh: never` ESPHome does not re-check a tag.
+Change `trane_ref` under `substitutions:` to the new tag in each board file, then Validate and
+Install. The component source and every package ref follow it. With `refresh: never` ESPHome does
+not re-check a tag, which is fine because a release tag never changes.
 
 ## After flashing, check
 

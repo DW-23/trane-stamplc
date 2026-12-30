@@ -109,7 +109,8 @@ why the component lives there instead of `custom_components/`.
 
 1. Copy `examples/stamnorth.yaml` or `examples/stamplcsouth.yaml` into your ESPHome config
    folder (`/config/esphome` in the Home Assistant ESPHome add-on).
-2. Keep the tag (`v8.19`) the same for the component and the packages.
+2. Set `trane_ref` to the release you want (for example `v8.19`). The component and every package
+   use `${trane_ref}`, so updating later means changing only that one line.
 3. Copy `secrets.yaml.example` to `secrets.yaml` next to the board file and fill in your own
    values. Never commit `secrets.yaml`.
 4. Adjust the board substitutions: `device_name`, `friendly_name`, `zone_label`, the DS18B20
@@ -120,6 +121,7 @@ Minimal board file (3-zone South, matches [examples/stamplcsouth.yaml](examples/
 
 ```yaml
 substitutions:
+  trane_ref: "v8.19"                  # release tag: the only line to change when updating
   device_name: "stamplcsouth"
   friendly_name: "Trane StamSouth"
   zone_label: "South"
@@ -135,7 +137,7 @@ substitutions:
   ota_password: !secret stamplcsouth_ota_password
 
 external_components:
-  - source: github://DW-23/trane-stampplc@v8.19
+  - source: github://DW-23/trane-stampplc@${trane_ref}
     components: [trane_zone]
     refresh: never
 
@@ -143,28 +145,28 @@ packages:
   base:
     url: https://github.com/DW-23/trane-stampplc
     files: [packages/stamplc-base.yaml]
-    ref: v8.19
+    ref: ${trane_ref}
     refresh: never
   zone1:
     url: https://github.com/DW-23/trane-stampplc
     files:
       - path: packages/stamplc-zone.yaml
         vars: { zone_num: "1", zone_name: "South" }
-    ref: v8.19
+    ref: ${trane_ref}
     refresh: never
   zone2:
     url: https://github.com/DW-23/trane-stampplc
     files:
       - path: packages/stamplc-zone.yaml
         vars: { zone_num: "2", zone_name: "Master" }
-    ref: v8.19
+    ref: ${trane_ref}
     refresh: never
   zone3:
     url: https://github.com/DW-23/trane-stampplc
     files:
       - path: packages/stamplc-zone.yaml
         vars: { zone_num: "3", zone_name: "Upstairs" }
-    ref: v8.19
+    ref: ${trane_ref}
     refresh: never
 ```
 
